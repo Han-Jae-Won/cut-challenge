@@ -100,4 +100,7 @@ export type ScreenMode =
   | 'invalid_challenge'
   | 'zen'
   | 'daejanggeum_play'
-  | 'daejanggeum_result';
+  | 'daejanggeum_result'
+  | 'mission_list'
+  | 'mission_play'
+  | 'mission_result';

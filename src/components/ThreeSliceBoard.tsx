@@ -561,7 +561,7 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     ctxObj.rightGroup = rightGroup;
 
     setCutResult(result);
-    playSliceSound();
+    playSliceSound(obj.style);
 
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try {

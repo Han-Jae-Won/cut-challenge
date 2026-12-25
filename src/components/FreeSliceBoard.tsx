@@ -473,7 +473,7 @@ export const FreeSliceBoard: React.FC<FreeSliceBoardProps> = ({
       st.sliceCount += 1;
       st.shakeTime = performance.now();
       st.flashes.push({ a: aPx, b: bPx, alpha: 1 });
-      playChopComboSound(st.sliceCount);
+      playChopComboSound(st.sliceCount, obj.style);
 
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
         try {

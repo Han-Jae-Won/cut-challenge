@@ -1109,6 +1109,130 @@ input {
   transform: translateY(-1px);
 }
 
+.mission-entry-btn {
+  width: 100%;
+  border: 1.5px solid #2c4c7a;
+  border-radius: 15px;
+  padding: 11px 16px;
+  background: linear-gradient(135deg, #f2f6fc 0%, #e1ebf7 100%);
+  color: #183052;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: 0 2px 10px rgba(34, 62, 102, 0.12);
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+
+.mission-entry-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.02);
+}
+
+.mission-entry-tag {
+  font-size: 12px;
+  font-weight: 800;
+  color: #1f4478;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-variant-numeric: tabular-nums;
+}
+
+.mission-list-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mission-card {
+  width: 100%;
+  text-align: left;
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  padding: 14px 16px;
+  background: var(--surface);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  box-shadow: 0 3px 12px rgba(56, 40, 22, 0.06);
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.mission-card:hover {
+  transform: translateY(-1px);
+  border-color: #2c4c7a;
+}
+
+.mission-card.cleared {
+  border-color: #7ab896;
+  background: #f8fdf9;
+}
+
+.mission-card-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mission-card-emoji {
+  font-size: 28px;
+  flex-shrink: 0;
+}
+
+.mission-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mission-card-title {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.mission-card-desc {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.mission-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.mission-stars {
+  font-size: 15px;
+  letter-spacing: 1px;
+  color: #e09c14;
+}
+
+.mission-stars-hero {
+  font-size: 38px;
+  letter-spacing: 4px;
+  color: #e09c14;
+  line-height: 1.1;
+}
+
+.mission-ratio-tag {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 390px) {
   .app-shell {
     padding: 12px 14px 24px;

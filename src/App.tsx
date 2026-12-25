@@ -24,6 +24,17 @@ import {
   loadDailyRecord,
   saveDailyRecord,
 } from './game/daily';
+import {
+  MISSIONS,
+  countTotalStars,
+  evaluateMissionStars,
+  formatStars,
+  getMissionObject,
+  loadMissionProgress,
+  saveMissionAttempt,
+  type MissionDef,
+  type MissionProgressMap,
+} from './game/missions';
 import { FOOD_OBJECTS, getFoodObjectById, pickRandomObject } from './game/objects';
 import { generateResultCard } from './game/resultCard';
 import { loadLocalStats, recordCutStat } from './game/stats';
@@ -62,6 +73,13 @@ export default function App() {
   const [djgResetKey, setDjgResetKey] = useState(0);
   const [djgCutDone, setDjgCutDone] = useState(false);
   const [use3D, setUse3D] = useState(true);
+  const [missionProgress, setMissionProgress] = useState<MissionProgressMap>(() =>
+    loadMissionProgress(),
+  );
+  const [activeMission, setActiveMission] = useState<MissionDef | null>(null);
+  const [missionStars, setMissionStars] = useState<0 | 1 | 2 | 3>(0);
+  const [missionResetKey, setMissionResetKey] = useState(0);
+  const [missionCutDone, setMissionCutDone] = useState(false);
 
   const handleWebGLError = useCallback(() => {
     setUse3D(false);
@@ -403,6 +421,51 @@ export default function App() {
     await copyTextWithFallback(text, '수라간 품계 결과를 복사했어요');
   };
 
+  const openMissionList = () => {
+    clearChallengeQuery();
+    setIsDailyPlay(false);
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setScreen('mission_list');
+  };
+
+  const startMission = (mission: MissionDef) => {
+    const obj = getMissionObject(mission);
+    setActiveMission(mission);
+    setCurrentObj(obj);
+    setTargetLeftPct(mission.targetLeftPct);
+    setCutResult(null);
+    setMissionCutDone(false);
+    setHintMessage(`별 1개: 오차 ${mission.passError.toFixed(1)}% 이하 · 별 3개: ${mission.star3Error.toFixed(1)}% 이하`);
+    setHintIsError(false);
+    setMissionResetKey((k) => k + 1);
+    setScreen('mission_play');
+  };
+
+  const handleMissionCutComplete = (result: CutResult) => {
+    if (!activeMission) return;
+    const err = computeErrorPct(result.leftPct, activeMission.targetLeftPct);
+    const stars = evaluateMissionStars(activeMission, err);
+    setCutResult(result);
+    setMyErrorPct(err);
+    setMissionStars(stars);
+    setMissionCutDone(true);
+    setMissionProgress(saveMissionAttempt(activeMission.id, stars, err));
+    setHintMessage(`오차 ${formatError(err)} · ${formatStars(stars)}`);
+    setHintIsError(false);
+
+    if (stars === 3) playResultSound('perfect');
+    else if (stars === 2) playResultSound('good');
+    else if (stars === 1) playResultSound('ok');
+    else playResultSound('miss');
+
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setScreen('mission_result');
+    }, 1150);
+  };
+
   const handleSelectObject = (obj: FoodObjectDef) => {
     clearChallengeQuery();
     setPickerOpen(false);
@@ -686,6 +749,18 @@ export default function App() {
           >
             <span>👑 대장금 모드 · 수라간 3연속 시험</span>
             <span className="djg-entry-tag">품계 판정</span>
+          </button>
+
+          <button
+            id="mission-mode-btn"
+            type="button"
+            className="mission-entry-btn"
+            onClick={openMissionList}
+          >
+            <span>🎯 미션 모드 · 6개 단계 도전</span>
+            <span className="mission-entry-tag">
+              ★ {countTotalStars(missionProgress).earned} / {countTotalStars(missionProgress).max}
+            </span>
           </button>
 
           <p className="home-caption">설치·가입 없이 바로 해요</p>
@@ -1161,6 +1236,183 @@ export default function App() {
                 onClick={handleGoHome}
               >
                 홈으로
+              </button>
+            </div>
+          </main>
+        );
+      })()}
+
+      {/* 미션 모드 · 목록 */}
+      {screen === 'mission_list' && (() => {
+        const totals = countTotalStars(missionProgress);
+        return (
+          <main className="screen-main">
+            <div className="ratio-header">
+              <span className="ratio-kicker">6개 미션 · 별 3개에 도전해 보세요</span>
+              <h1 className="ratio-pill" style={{ margin: 0, fontSize: '24px' }}>
+                <span>★ {totals.earned}</span>
+                <span className="ratio-colon">/</span>
+                <span>{totals.max}</span>
+              </h1>
+            </div>
+
+            <div className="mission-list-grid">
+              {MISSIONS.map((mission) => {
+                const obj = getMissionObject(mission);
+                const prog = missionProgress[mission.id];
+                const stars = prog?.stars ?? 0;
+                return (
+                  <button
+                    key={mission.id}
+                    type="button"
+                    className={`mission-card ${stars > 0 ? 'cleared' : ''}`}
+                    onClick={() => startMission(mission)}
+                  >
+                    <div className="mission-card-left">
+                      <span className="mission-card-emoji">{obj.emoji}</span>
+                      <div className="mission-card-meta">
+                        <span className="mission-card-title">
+                          {mission.id}. {mission.title}
+                        </span>
+                        <span className="mission-card-desc">{mission.desc}</span>
+                      </div>
+                    </div>
+                    <div className="mission-card-right">
+                      <span className="mission-stars">{formatStars(stars)}</span>
+                      <span className="mission-ratio-tag">
+                        {mission.targetLeftPct}:{100 - mission.targetLeftPct}
+                        {prog ? ` · ${formatError(prog.bestErrorPct)}` : ''}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              id="mission-back-home-btn"
+              type="button"
+              className="btn-ghost-full"
+              onClick={handleGoHome}
+            >
+              홈으로 돌아가기
+            </button>
+          </main>
+        );
+      })()}
+
+      {/* 미션 모드 · 플레이 */}
+      {screen === 'mission_play' && activeMission && (
+        <main className="screen-main">
+          <div className="ratio-header">
+            <span className="ratio-kicker">
+              미션 {activeMission.id} · {activeMission.title}
+            </span>
+            <h1 className="ratio-pill" style={{ margin: 0 }}>
+              <span>{activeMission.targetLeftPct}</span>
+              <span className="ratio-colon">:</span>
+              <span>{100 - activeMission.targetLeftPct}</span>
+            </h1>
+          </div>
+
+          {use3D ? (
+            <ThreeSliceBoard
+              key={`m3d-${missionResetKey}`}
+              obj={getMissionObject(activeMission)}
+              interactive={!missionCutDone}
+              resetKey={`m-${missionResetKey}`}
+              targetLeftPct={activeMission.targetLeftPct}
+              onCutComplete={handleMissionCutComplete}
+              onInvalidCut={handleInvalidCut}
+              onWebGLError={handleWebGLError}
+              height={380}
+            />
+          ) : (
+            <CuttingBoard
+              key={`m2d-${missionResetKey}`}
+              obj={getMissionObject(activeMission)}
+              interactive={!missionCutDone}
+              resetKey={`m-${missionResetKey}`}
+              targetLeftPct={activeMission.targetLeftPct}
+              onCutComplete={handleMissionCutComplete}
+              onInvalidCut={handleInvalidCut}
+              height={380}
+            />
+          )}
+
+          <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
+            {hintMessage}
+          </div>
+        </main>
+      )}
+
+      {/* 미션 모드 · 결과 */}
+      {screen === 'mission_result' && activeMission && cutResult && (() => {
+        const nextMission = MISSIONS.find((m) => m.id === activeMission.id + 1);
+        const passed = missionStars > 0;
+        return (
+          <main className="screen-main">
+            <section className="surface-card">
+              <span className="ratio-kicker">
+                미션 {activeMission.id} · {activeMission.title}
+              </span>
+              <div className="mission-stars-hero" aria-label={`별 ${missionStars}개`}>
+                {formatStars(missionStars)}
+              </div>
+              <h1 className="error-hero-value">오차 {formatError(myErrorPct)}</h1>
+              <span
+                className="grade-badge"
+                style={{
+                  color: passed ? '#1b6d3f' : '#a83232',
+                  background: passed ? '#e1f5e9' : '#fce6e6',
+                }}
+              >
+                {missionStars === 3
+                  ? '완벽 클리어!'
+                  : passed
+                    ? `미션 통과! (★3 기준 ${activeMission.star3Error.toFixed(1)}%)`
+                    : `아쉬워요 (통과 기준 ${activeMission.passError.toFixed(1)}% 이하)`}
+              </span>
+              <RatioBar
+                targetLeftPct={activeMission.targetLeftPct}
+                actualLeftPct={cutResult.leftPct}
+              />
+            </section>
+
+            {passed && nextMission ? (
+              <button
+                id="mission-next-btn"
+                type="button"
+                className="btn-primary"
+                onClick={() => startMission(nextMission)}
+              >
+                다음 미션 도전 ({nextMission.title})
+              </button>
+            ) : (
+              <button
+                id="mission-retry-btn"
+                type="button"
+                className="btn-primary"
+                onClick={() => startMission(activeMission)}
+              >
+                다시 도전하기
+              </button>
+            )}
+
+            <div className="btn-secondary-row">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={openMissionList}
+              >
+                미션 목록
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => startMission(activeMission)}
+              >
+                별 다시 노리기
               </button>
             </div>
           </main>

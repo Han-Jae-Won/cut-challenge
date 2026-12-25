@@ -454,7 +454,7 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     stateRef.current.shakeTime = now;
     setCutPose(poseAtRelease);
     setCutResult(result);
-    playSliceSound();
+    playSliceSound(obj.style);
 
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try {
