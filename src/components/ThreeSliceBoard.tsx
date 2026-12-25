@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { evaluateCut, rotatePoint } from '../game/geometry';
 import { formatPct } from '../game/score';
 import { playInvalidSound, playSliceSound } from '../game/sound';
+import {
+  createFoodSideTexture,
+  createFoodTopTexture,
+  createWoodBoardTextures,
+} from '../game/threeTextures';
 import type { CutResult, FoodObjectDef, Point } from '../game/types';
 
 interface ThreeSliceBoardProps {
@@ -17,12 +23,34 @@ interface ThreeSliceBoardProps {
 }
 
 interface Pose {
-  dx: number; // world X units
-  dy: number; // world Z offset (table plane)
+  dx: number;
+  dy: number;
   angleRad: number;
 }
 
-function buildRoundedBoardGeometry(w: number, d: number, h: number, r: number): THREE.ExtrudeGeometry {
+/**
+ * Rewrites ExtrudeGeometry cap UVs from raw shape space [-1, 1] into [0, 1]
+ * so both split halves keep exact 1:1 texture alignment across the cut seam.
+ */
+function applyPlanarCapUVs(geo: THREE.ExtrudeGeometry): void {
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  if (!pos || !uv) return;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    // In shape space before rotateX(-PI/2): x is [-1,1], y is -localY in [-1,1]
+    uv.setXY(i, x * 0.5 + 0.5, y * 0.5 + 0.5);
+  }
+  uv.needsUpdate = true;
+}
+
+function buildRoundedBoardGeometry(
+  w: number,
+  d: number,
+  h: number,
+  r: number,
+): THREE.ExtrudeGeometry {
   const hw = w * 0.5;
   const hd = d * 0.5;
   const shape = new THREE.Shape();
@@ -39,17 +67,28 @@ function buildRoundedBoardGeometry(w: number, d: number, h: number, r: number): 
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: h,
     bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.04,
-    bevelSegments: 3,
+    bevelThickness: 0.045,
+    bevelSize: 0.045,
+    bevelSegments: 4,
   });
+
+  // Planar UVs across cutting board top face
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(
+      i,
+      (pos.getX(i) + hw) / w,
+      (pos.getY(i) + hd) / d,
+    );
+  }
+  uv.needsUpdate = true;
   geo.rotateX(Math.PI * 0.5);
   return geo;
 }
 
 function createPolygonShape(pts: Point[]): THREE.Shape {
   const shape = new THREE.Shape();
-  // Map local 2D (x, y) to Shape (x, -y) so rotatingX(-PI/2) puts +y forward (+z)
   shape.moveTo(pts[0].x, -pts[0].y);
   for (let i = 1; i < pts.length; i++) {
     shape.lineTo(pts[i].x, -pts[i].y);
@@ -58,27 +97,31 @@ function createPolygonShape(pts: Point[]): THREE.Shape {
   return shape;
 }
 
-function buildExtrudedFoodMesh(
+function buildSculptedFoodMesh(
   polys: Point[][],
   obj: FoodObjectDef,
+  topTex: THREE.CanvasTexture,
+  sideTex: THREE.CanvasTexture,
   isHalf = false,
 ): THREE.Group {
   const group = new THREE.Group();
-  const depth = Math.max(0.24, obj.thickness * 2.15);
-  const isGlossy = obj.style === 'jelly' || obj.style === 'orange' || obj.style === 'watermelon';
+  const depth = Math.max(0.28, obj.thickness * 2.25);
+  const isWet = obj.style === 'jelly' || obj.style === 'watermelon' || obj.style === 'orange';
 
-  // Material 0: Top/Bottom cap (flesh/surface)
-  const capMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(isHalf ? obj.palette.flesh : obj.palette.flesh),
-    roughness: isGlossy ? 0.22 : 0.62,
-    metalness: 0.04,
+  const capMat = new THREE.MeshPhysicalMaterial({
+    map: topTex,
+    roughness: obj.style === 'jelly' ? 0.14 : isWet ? 0.34 : 0.72,
+    metalness: 0.0,
+    clearcoat: obj.style === 'jelly' ? 0.85 : isWet ? 0.38 : 0.04,
+    clearcoatRoughness: obj.style === 'jelly' ? 0.12 : 0.35,
   });
 
-  // Material 1: Extruded side wall (rind/crust or fresh cross-section tone)
-  const sideMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(obj.palette.outer),
-    roughness: isGlossy ? 0.34 : 0.72,
-    metalness: 0.03,
+  const sideMat = new THREE.MeshPhysicalMaterial({
+    map: sideTex,
+    color: isHalf ? new THREE.Color('#f7efe5') : new THREE.Color('#ffffff'),
+    roughness: isHalf && isWet ? 0.28 : 0.68,
+    metalness: 0.0,
+    clearcoat: isHalf && isWet ? 0.25 : 0.0,
   });
 
   for (const poly of polys) {
@@ -87,96 +130,16 @@ function buildExtrudedFoodMesh(
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth,
       bevelEnabled: true,
-      bevelThickness: isHalf ? 0.028 : 0.045,
-      bevelSize: isHalf ? 0.018 : 0.032,
-      bevelSegments: 2,
+      bevelThickness: isHalf ? 0.032 : 0.058,
+      bevelSize: isHalf ? 0.02 : 0.036,
+      bevelSegments: 4,
     });
-    // Lay extruded mesh flat on XZ plane pointing upward (+Y)
+    applyPlanarCapUVs(geo);
     geo.rotateX(-Math.PI * 0.5);
     const mesh = new THREE.Mesh(geo, [capMat, sideMat]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-  }
-
-  // Subtle decorative food accents on intact mesh so objects read unmistakably in 3D
-  if (!isHalf) {
-    const topY = depth + 0.048;
-    if (obj.style === 'watermelon') {
-      const rindGeo = new THREE.CylinderGeometry(0.84, 0.84, 0.02, 32);
-      const rindMat = new THREE.MeshStandardMaterial({ color: '#f3f7e8', roughness: 0.5 });
-      const pith = new THREE.Mesh(rindGeo, rindMat);
-      pith.position.y = topY - 0.012;
-      group.add(pith);
-
-      const fleshGeo = new THREE.CylinderGeometry(0.76, 0.76, 0.026, 32);
-      const fleshMat = new THREE.MeshStandardMaterial({ color: '#ef4d4d', roughness: 0.3 });
-      const flesh = new THREE.Mesh(fleshGeo, fleshMat);
-      flesh.position.y = topY - 0.008;
-      group.add(flesh);
-
-      const seedMat = new THREE.MeshStandardMaterial({ color: '#241e1b', roughness: 0.35 });
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const seed = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), seedMat);
-        seed.scale.set(0.7, 0.45, 1.3);
-        seed.rotation.y = -a;
-        seed.position.set(Math.cos(a) * 0.46, topY + 0.01, Math.sin(a) * 0.46);
-        group.add(seed);
-      }
-    } else if (obj.style === 'cake') {
-      const berryMat = new THREE.MeshStandardMaterial({ color: '#e24355', roughness: 0.28 });
-      const creamMat = new THREE.MeshStandardMaterial({ color: '#fffdf8', roughness: 0.6 });
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        const dollop = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), creamMat);
-        dollop.position.set(Math.cos(a) * 0.56, topY + 0.03, Math.sin(a) * 0.56);
-        group.add(dollop);
-        if (i % 2 === 0) {
-          const berry = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), berryMat);
-          berry.position.set(Math.cos(a) * 0.56, topY + 0.12, Math.sin(a) * 0.56);
-          group.add(berry);
-        }
-      }
-      const centerBerry = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), berryMat);
-      centerBerry.position.set(0, topY + 0.11, 0);
-      group.add(centerBerry);
-    } else if (obj.style === 'orange') {
-      const segMat = new THREE.MeshStandardMaterial({ color: '#fff5df', roughness: 0.45 });
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14), segMat);
-      core.position.y = topY + 0.004;
-      group.add(core);
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.025, 0.035), segMat);
-        spoke.rotation.y = -a;
-        spoke.position.set(Math.cos(a) * 0.32, topY + 0.002, Math.sin(a) * 0.32);
-        group.add(spoke);
-      }
-    } else if (obj.style === 'cheese') {
-      const holeMat = new THREE.MeshStandardMaterial({ color: '#d48d11', roughness: 0.7 });
-      const holes = [
-        { x: -0.35, z: 0.18, r: 0.12 },
-        { x: 0.16, z: -0.1, r: 0.14 },
-        { x: 0.42, z: 0.2, r: 0.1 },
-      ];
-      for (const h of holes) {
-        const disc = new THREE.Mesh(new THREE.CylinderGeometry(h.r, h.r, 0.022, 16), holeMat);
-        disc.position.set(h.x, topY, h.z);
-        group.add(disc);
-      }
-    } else if (obj.style === 'jelly') {
-      const shineMat = new THREE.MeshStandardMaterial({
-        color: '#ffffff',
-        transparent: true,
-        opacity: 0.55,
-        roughness: 0.05,
-      });
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), shineMat);
-      shine.scale.set(1.5, 0.3, 0.7);
-      shine.position.set(-0.24, topY + 0.015, -0.16);
-      group.add(shine);
-    }
   }
 
   return group;
@@ -221,6 +184,8 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     intactGroup: THREE.Group | null;
     leftGroup: THREE.Group | null;
     rightGroup: THREE.Group | null;
+    topTex: THREE.CanvasTexture;
+    sideTex: THREE.CanvasTexture;
     livePose: Pose;
     cutPose: Pose;
     cut: CutResult | null;
@@ -253,42 +218,56 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     renderer.setSize(width, h);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
 
-    const baseCamPos = new THREE.Vector3(0, 3.65, 2.55);
-    const camera = new THREE.PerspectiveCamera(38, width / h, 0.1, 40);
-    camera.position.copy(baseCamPos);
-    camera.lookAt(0, 0.1, 0.05);
+    // Soft studio indirect environment reflections
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
 
-    // Warm culinary studio lighting
-    const hemiLight = new THREE.HemisphereLight('#fffaf0', '#d9c3a3', 0.92);
+    // Editorial lower-angle studio camera
+    const baseCamPos = new THREE.Vector3(0, 3.35, 3.15);
+    const camera = new THREE.PerspectiveCamera(32, width / h, 0.1, 40);
+    camera.position.copy(baseCamPos);
+    camera.lookAt(0, 0.12, 0.04);
+
+    // Refined natural daylight three-point lighting
+    const hemiLight = new THREE.HemisphereLight('#fffbf3', '#cbb598', 0.55);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight('#fff8eb', 1.25);
-    keyLight.position.set(2.4, 5.2, 2.8);
+    const keyLight = new THREE.DirectionalLight('#fff5e6', 1.35);
+    keyLight.position.set(2.8, 5.4, 2.4);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 14;
     keyLight.shadow.camera.left = -2.4;
     keyLight.shadow.camera.right = 2.4;
     keyLight.shadow.camera.top = 2.4;
     keyLight.shadow.camera.bottom = -2.4;
-    keyLight.shadow.radius = 3;
+    keyLight.shadow.radius = 4;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#ffd7a8', 0.35);
-    rimLight.position.set(-3, 2, -2.5);
+    const rimLight = new THREE.DirectionalLight('#f8e4c8', 0.45);
+    rimLight.position.set(-3.2, 2.6, -2.8);
     scene.add(rimLight);
 
-    // Real 3D beveled wooden cutting board
-    const boardGeo = buildRoundedBoardGeometry(3.45, 2.45, 0.22, 0.24);
+    // Oak butcher-block 3D cutting board with real wood grain albedo & bump
+    const wood = createWoodBoardTextures();
+    const boardGeo = buildRoundedBoardGeometry(3.45, 2.45, 0.22, 0.2);
     const boardMat = new THREE.MeshStandardMaterial({
-      color: '#ebd7b5',
-      roughness: 0.78,
+      map: wood.map,
+      bumpMap: wood.bumpMap,
+      bumpScale: 0.018,
+      roughness: 0.72,
       metalness: 0.02,
     });
     const boardMesh = new THREE.Mesh(boardGeo, boardMat);
@@ -298,10 +277,12 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     scene.add(boardMesh);
 
     const foodRoot = new THREE.Group();
-    foodRoot.position.y = 0.03;
+    foodRoot.position.y = 0.028;
     scene.add(foodRoot);
 
-    const intactGroup = buildExtrudedFoodMesh([obj.outline], obj, false);
+    const topTex = createFoodTopTexture(obj);
+    const sideTex = createFoodSideTexture(obj);
+    const intactGroup = buildSculptedFoodMesh([obj.outline], obj, topTex, sideTex, false);
     foodRoot.add(intactGroup);
 
     const ctxObj = {
@@ -312,6 +293,8 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
       intactGroup,
       leftGroup: null as THREE.Group | null,
       rightGroup: null as THREE.Group | null,
+      topTex,
+      sideTex,
       livePose: { dx: 0, dy: 0, angleRad: (obj.defaultAngle * Math.PI) / 180 },
       cutPose: { dx: 0, dy: 0, angleRad: (obj.defaultAngle * Math.PI) / 180 },
       cut: null as CutResult | null,
@@ -320,7 +303,7 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
       dragStartLocal: null as Point | null,
       dragCurrentLocal: null as Point | null,
       raycaster: new THREE.Raycaster(),
-      slicePlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.18),
+      slicePlane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.2),
       baseCamPos,
     };
     sceneRef.current = ctxObj;
@@ -346,26 +329,25 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     };
 
     const animate = (ts: number) => {
-      // Stage 3 live 3D motion
       if (!ctxObj.cut) {
         if (obj.motion === 'roll') {
-          const dx = Math.sin(ts * 0.00175) * 0.58;
+          const dx = Math.sin(ts * 0.00175) * 0.56;
           ctxObj.livePose = {
             dx,
             dy: 0,
-            angleRad: (obj.defaultAngle * Math.PI) / 180 - dx * 1.4,
+            angleRad: (obj.defaultAngle * Math.PI) / 180 - dx * 1.35,
           };
         } else if (obj.motion === 'wobble') {
-          const ph = ts * 0.0031;
+          const ph = ts * 0.003;
           ctxObj.livePose = {
-            dx: Math.sin(ph * 0.85) * 0.16,
-            dy: Math.sin(ph * 1.7) * 0.05,
-            angleRad: (obj.defaultAngle * Math.PI) / 180 + Math.sin(ph) * 0.15,
+            dx: Math.sin(ph * 0.85) * 0.14,
+            dy: Math.sin(ph * 1.7) * 0.04,
+            angleRad: (obj.defaultAngle * Math.PI) / 180 + Math.sin(ph) * 0.14,
           };
         } else {
           ctxObj.livePose = {
             dx: 0,
-            dy: Math.sin(ts * 0.002) * 0.025,
+            dy: Math.sin(ts * 0.0016) * 0.015,
             angleRad: (obj.defaultAngle * Math.PI) / 180,
           };
         }
@@ -374,26 +356,26 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
           ctxObj.intactGroup.position.set(ctxObj.livePose.dx, 0, ctxObj.livePose.dy);
           ctxObj.intactGroup.rotation.y = -ctxObj.livePose.angleRad;
           if (obj.motion === 'wobble') {
-            ctxObj.intactGroup.rotation.z = Math.sin(ts * 0.0038) * 0.06;
+            ctxObj.intactGroup.rotation.z = Math.sin(ts * 0.0036) * 0.05;
           }
         }
       } else if (ctxObj.leftGroup && ctxObj.rightGroup) {
         const progress = Math.min(1, (ts - ctxObj.cutTime) / 480);
         const eased = 1 - Math.pow(1 - progress, 3);
-        const gap = 0.28 * eased;
-        const tilt = 0.26 * eased;
+        const gap = 0.24 * eased;
+        const tilt = 0.2 * eased;
         const { normal, leftCentroid, rightCentroid } = ctxObj.cut;
         const baseRot = ctxObj.cutPose.angleRad;
 
         const worldNormal = rotatePoint(normal, baseRot);
         ctxObj.leftGroup.position.set(
           ctxObj.cutPose.dx - worldNormal.x * gap,
-          0.08 * eased,
+          0.06 * eased,
           ctxObj.cutPose.dy - worldNormal.y * gap,
         );
         ctxObj.rightGroup.position.set(
           ctxObj.cutPose.dx + worldNormal.x * gap,
-          0.08 * eased,
+          0.06 * eased,
           ctxObj.cutPose.dy + worldNormal.y * gap,
         );
         ctxObj.leftGroup.rotation.y = -baseRot;
@@ -407,14 +389,14 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
           const leftPt = projectToScreen(
             new THREE.Vector3(
               ctxObj.cutPose.dx + lRot.x - worldNormal.x * gap,
-              0.42,
+              0.46,
               ctxObj.cutPose.dy + lRot.y - worldNormal.y * gap,
             ),
           );
           const rightPt = projectToScreen(
             new THREE.Vector3(
               ctxObj.cutPose.dx + rRot.x + worldNormal.x * gap,
-              0.42,
+              0.46,
               ctxObj.cutPose.dy + rRot.y + worldNormal.y * gap,
             ),
           );
@@ -422,14 +404,13 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
         }
       }
 
-      // Subtle camera recoil shake on slice
       if (ctxObj.shakeTime > 0) {
         const elapsed = ts - ctxObj.shakeTime;
         if (elapsed < 220) {
           const decay = 1 - elapsed / 220;
           camera.position.set(
-            baseCamPos.x + Math.sin(elapsed * 0.09) * 0.06 * decay,
-            baseCamPos.y + Math.cos(elapsed * 0.12) * 0.04 * decay,
+            baseCamPos.x + Math.sin(elapsed * 0.09) * 0.05 * decay,
+            baseCamPos.y + Math.cos(elapsed * 0.12) * 0.03 * decay,
             baseCamPos.z,
           );
         } else {
@@ -438,12 +419,12 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
         }
       } else {
         camera.position.set(
-          baseCamPos.x + Math.sin(ts * 0.00055) * 0.08,
+          baseCamPos.x + Math.sin(ts * 0.0005) * 0.06,
           baseCamPos.y,
           baseCamPos.z,
         );
       }
-      camera.lookAt(0, 0.1, 0.05);
+      camera.lookAt(0, 0.12, 0.04);
 
       renderer.render(scene, camera);
       rafId = requestAnimationFrame(animate);
@@ -459,12 +440,21 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
       if (ctxObj.rightGroup) disposeGroup(ctxObj.rightGroup);
       boardGeo.dispose();
       boardMat.dispose();
+      wood.map.dispose();
+      wood.bumpMap.dispose();
+      topTex.dispose();
+      sideTex.dispose();
+      envTarget.dispose();
+      pmrem.dispose();
       renderer.dispose();
       sceneRef.current = null;
     };
   }, [obj, resetKey, onWebGLError]);
 
-  const pointerToLocalNormalized = (clientX: number, clientY: number): { local: Point; screen: Point } | null => {
+  const pointerToLocalNormalized = (
+    clientX: number,
+    clientY: number,
+  ): { local: Point; screen: Point } | null => {
     const ctxObj = sceneRef.current;
     const container = containerRef.current;
     if (!ctxObj || !container) return null;
@@ -546,14 +536,25 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
     ctxObj.cutTime = now;
     ctxObj.shakeTime = now;
 
-    // Replace intact 3D mesh with TWO REAL SEPARATE 3D ExtrudeGeometry halves
     if (ctxObj.intactGroup) {
       ctxObj.foodRoot.remove(ctxObj.intactGroup);
       disposeGroup(ctxObj.intactGroup);
       ctxObj.intactGroup = null;
     }
-    const leftGroup = buildExtrudedFoodMesh(leftPolys, obj, true);
-    const rightGroup = buildExtrudedFoodMesh(rightPolys, obj, true);
+    const leftGroup = buildSculptedFoodMesh(
+      leftPolys,
+      obj,
+      ctxObj.topTex,
+      ctxObj.sideTex,
+      true,
+    );
+    const rightGroup = buildSculptedFoodMesh(
+      rightPolys,
+      obj,
+      ctxObj.topTex,
+      ctxObj.sideTex,
+      true,
+    );
     ctxObj.foodRoot.add(leftGroup);
     ctxObj.foodRoot.add(rightGroup);
     ctxObj.leftGroup = leftGroup;
@@ -592,8 +593,8 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
             y1={dragLinePx.a.y}
             x2={dragLinePx.b.x}
             y2={dragLinePx.b.y}
-            stroke="rgba(255,255,255,0.85)"
-            strokeWidth="8"
+            stroke="rgba(255,255,255,0.88)"
+            strokeWidth="7"
             strokeLinecap="round"
           />
           <line
@@ -602,8 +603,8 @@ export const ThreeSliceBoard: React.FC<ThreeSliceBoardProps> = ({
             x2={dragLinePx.b.x}
             y2={dragLinePx.b.y}
             stroke="#231f1b"
-            strokeWidth="2.4"
-            strokeDasharray="7 5"
+            strokeWidth="2.2"
+            strokeDasharray="6 5"
             strokeLinecap="round"
           />
         </svg>

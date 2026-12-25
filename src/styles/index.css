@@ -1049,7 +1049,7 @@ input {
 }
 
 .three-board-wrap {
-  background: radial-gradient(circle at 50% 35%, #faf3e6 0%, #eadac0 100%);
+  background: radial-gradient(circle at 50% 25%, #f5f0e6 0%, #e1d5c2 100%);
 }
 
 .three-canvas-host {
