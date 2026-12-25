@@ -46,4 +46,23 @@ describe('challenge URL codec', () => {
     expect(read.present).toBe(true);
     expect(read.payload).toEqual({ v: 1, o: 5, t: 63, s: 2, e: 4, r: 1 });
   });
+
+  it('round-trips Stage 3 moving objects (orange/jelly)', () => {
+    const token = encodeChallenge({
+      v: 1,
+      o: 9,
+      t: 40,
+      s: 3,
+      e: 15,
+      r: 1,
+    });
+    expect(decodeChallenge(token)).toEqual({
+      v: 1,
+      o: 9,
+      t: 40,
+      s: 3,
+      e: 15,
+      r: 1,
+    });
+  });
 });

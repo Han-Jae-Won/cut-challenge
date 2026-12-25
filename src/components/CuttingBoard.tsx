@@ -16,6 +16,12 @@ interface Particle {
   color: string;
 }
 
+interface Pose {
+  dx: number;
+  dy: number;
+  angleDeg: number;
+}
+
 interface CuttingBoardProps {
   obj: FoodObjectDef;
   interactive: boolean;
@@ -23,8 +29,30 @@ interface CuttingBoardProps {
   resetKey: number | string;
   onCutComplete?: (result: CutResult) => void;
   onInvalidCut?: (reason: string) => void;
-  /** Optional subtle wobble preview */
   height?: number;
+}
+
+function computeMotionPose(obj: FoodObjectDef, ts: number, w: number): Pose {
+  const mode = obj.motion ?? 'none';
+  if (mode === 'roll') {
+    const amp = Math.min(58, w * 0.145);
+    const phase = ts * 0.00175;
+    const dx = Math.sin(phase) * amp;
+    const angleDeg = obj.defaultAngle + (dx / Math.max(amp, 1)) * 52;
+    return { dx, dy: 0, angleDeg };
+  }
+  if (mode === 'wobble') {
+    const phase = ts * 0.0031;
+    const dx = Math.sin(phase * 0.85) * 18;
+    const dy = Math.sin(phase * 1.7) * 6;
+    const angleDeg = obj.defaultAngle + Math.sin(phase) * 9.5;
+    return { dx, dy, angleDeg };
+  }
+  return {
+    dx: 0,
+    dy: Math.sin(ts * 0.0022) * 3,
+    angleDeg: obj.defaultAngle,
+  };
 }
 
 export const CuttingBoard: React.FC<CuttingBoardProps> = ({
@@ -39,6 +67,7 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [cutResult, setCutResult] = useState<CutResult | null>(null);
+  const [cutPose, setCutPose] = useState<Pose>({ dx: 0, dy: 0, angleDeg: obj.defaultAngle });
   const [splitProgress, setSplitProgress] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [boardSize, setBoardSize] = useState({ w: 360, h: height });
@@ -47,8 +76,9 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
   const stateRef = useRef({
     dragStart: null as Point | null,
     dragCurrent: null as Point | null,
-    trail: [] as Point[],
     cut: null as CutResult | null,
+    cutPose: { dx: 0, dy: 0, angleDeg: obj.defaultAngle } as Pose,
+    livePose: { dx: 0, dy: 0, angleDeg: obj.defaultAngle } as Pose,
     cutTime: 0,
     flashAlpha: 0,
     particles: [] as Particle[],
@@ -56,35 +86,41 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     size: { w: 360, h: height },
   });
 
-  // Reset mutable animation refs whenever object or resetKey changes
   useEffect(() => {
     stateRef.current.dragStart = null;
     stateRef.current.dragCurrent = null;
-    stateRef.current.trail = [];
     stateRef.current.cut = null;
+    stateRef.current.cutPose = { dx: 0, dy: 0, angleDeg: obj.defaultAngle };
+    stateRef.current.livePose = { dx: 0, dy: 0, angleDeg: obj.defaultAngle };
     stateRef.current.cutTime = 0;
     stateRef.current.flashAlpha = 0;
     stateRef.current.particles = [];
     stateRef.current.lastInteractionTime = performance.now();
-  }, [obj.id, resetKey]);
+  }, [obj.id, obj.defaultAngle, resetKey]);
 
-  const toLocalNormalized = (px: number, py: number, w: number, h: number): Point => {
+  const toLocalNormalized = (
+    px: number,
+    py: number,
+    w: number,
+    h: number,
+    pose: Pose,
+  ): Point => {
     const scale = Math.min(w, h) * 0.36;
-    const cx = w * 0.5;
-    const cy = h * 0.5;
+    const cx = w * 0.5 + pose.dx;
+    const cy = h * 0.5 + pose.dy;
     const unscaled = {
       x: (px - cx) / scale,
       y: (py - cy) / scale,
     };
-    return rotatePoint(unscaled, (-obj.defaultAngle * Math.PI) / 180);
+    return rotatePoint(unscaled, (-pose.angleDeg * Math.PI) / 180);
   };
 
-  const toCanvasPx = (norm: Point, w: number, h: number, angleDeg: number): Point => {
+  const toCanvasPx = (norm: Point, w: number, h: number, pose: Pose): Point => {
     const scale = Math.min(w, h) * 0.36;
-    const rotated = rotatePoint(norm, (angleDeg * Math.PI) / 180);
+    const rotated = rotatePoint(norm, (pose.angleDeg * Math.PI) / 180);
     return {
-      x: w * 0.5 + rotated.x * scale,
-      y: h * 0.5 + rotated.y * scale,
+      x: w * 0.5 + pose.dx + rotated.x * scale,
+      y: h * 0.5 + pose.dy + rotated.y * scale,
     };
   };
 
@@ -144,7 +180,6 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
       ctx.fillStyle = boardGrad;
       ctx.fill();
 
-      // Subtle wood grain lines clipped to cutting board
       ctx.save();
       ctx.clip();
       ctx.strokeStyle = 'rgba(176, 138, 92, 0.14)';
@@ -164,29 +199,34 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
       }
       ctx.restore();
 
-      // Subtle inner carved groove
       ctx.beginPath();
       ctx.roundRect(pad + 10, pad + 10, bw - 20, bh - 20, br - 8);
       ctx.strokeStyle = 'rgba(164, 128, 84, 0.22)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Idle breathing animation when not yet cut
       const st = stateRef.current;
       let progress = 0;
+      let activePose: Pose;
+
       if (st.cut) {
         progress = Math.min(1, (ts - st.cutTime) / 420);
-        setSplitProgress((prev) => (Math.abs(prev - progress) > 0.04 || progress === 1 ? progress : prev));
+        activePose = st.cutPose;
+        setSplitProgress((prev) =>
+          Math.abs(prev - progress) > 0.04 || progress === 1 ? progress : prev,
+        );
+      } else {
+        activePose = computeMotionPose(obj, ts, w);
+        st.livePose = activePose;
       }
 
-      const breathe = !st.cut ? Math.sin(ts * 0.0022) * 3 : 0;
-
-      // Render food object
+      // Render food object at current live or frozen cut pose
       ctx.save();
-      ctx.translate(cx, cy + breathe);
+      ctx.translate(cx + activePose.dx, cy + activePose.dy);
       renderFoodObject(ctx, {
         obj,
         scale,
+        baseRotationDeg: activePose.angleDeg,
         cutLine: st.cut?.line ?? null,
         span: st.cut?.intersectionSpan ?? null,
         splitProgress: progress,
@@ -199,20 +239,21 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
         const cycle = ((ts - st.lastInteractionTime - 1600) % 2400) / 2400;
         const alpha = cycle < 0.7 ? Math.sin((cycle / 0.7) * Math.PI) * 0.45 : 0;
         if (alpha > 0.02) {
-          const hy = cy - scale * 1.1 + cycle * scale * 2.3;
+          const hx = cx + activePose.dx;
+          const hy = cy + activePose.dy - scale * 1.1 + cycle * scale * 2.3;
           ctx.save();
           ctx.setLineDash([7, 7]);
           ctx.strokeStyle = `rgba(35, 31, 27, ${alpha * 0.55})`;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(cx, cy - scale * 1.15);
-          ctx.lineTo(cx, cy + scale * 1.15);
+          ctx.moveTo(hx, cy + activePose.dy - scale * 1.15);
+          ctx.lineTo(hx, cy + activePose.dy + scale * 1.15);
           ctx.stroke();
           ctx.setLineDash([]);
 
           ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 1.4})`;
           ctx.beginPath();
-          ctx.arc(cx, Math.min(cy + scale * 1.15, hy), 9, 0, Math.PI * 2);
+          ctx.arc(hx, Math.min(cy + activePose.dy + scale * 1.15, hy), 9, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = `rgba(35, 31, 27, ${alpha})`;
           ctx.lineWidth = 2;
@@ -227,7 +268,6 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Outer soft glow
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
         ctx.lineWidth = 10;
         ctx.shadowColor = 'rgba(255, 214, 102, 0.8)';
@@ -237,7 +277,6 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
         ctx.lineTo(st.dragCurrent.x, st.dragCurrent.y);
         ctx.stroke();
 
-        // Crisp knife-blade core line
         ctx.shadowBlur = 0;
         ctx.strokeStyle = '#231f1b';
         ctx.lineWidth = 2.6;
@@ -248,7 +287,6 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Endpoints
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#231f1b';
         ctx.lineWidth = 2;
@@ -264,8 +302,8 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
       // Slash flash fade immediately on release
       if (st.flashAlpha > 0.01 && st.cut) {
         const [p1, p2] = st.cut.intersectionSpan;
-        const aPx = toCanvasPx(p1, w, h, obj.defaultAngle);
-        const bPx = toCanvasPx(p2, w, h, obj.defaultAngle);
+        const aPx = toCanvasPx(p1, w, h, st.cutPose);
+        const bPx = toCanvasPx(p2, w, h, st.cutPose);
         const dx = bPx.x - aPx.x;
         const dy = bPx.y - aPx.y;
         ctx.save();
@@ -366,8 +404,10 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     setIsDragging(false);
 
     const { w, h } = stateRef.current.size;
-    const aNorm = toLocalNormalized(startPx.x, startPx.y, w, h);
-    const bNorm = toLocalNormalized(endPx.x, endPx.y, w, h);
+    // Freeze the exact live pose at the moment the user released the swipe
+    const poseAtRelease = { ...stateRef.current.livePose };
+    const aNorm = toLocalNormalized(startPx.x, startPx.y, w, h, poseAtRelease);
+    const bNorm = toLocalNormalized(endPx.x, endPx.y, w, h, poseAtRelease);
 
     const evaluated = evaluateCut(obj.convexParts, obj.outline, {
       a: aNorm,
@@ -382,22 +422,24 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
 
     const { result } = evaluated;
     stateRef.current.cut = result;
+    stateRef.current.cutPose = poseAtRelease;
     stateRef.current.cutTime = performance.now();
     stateRef.current.flashAlpha = 1;
+    setCutPose(poseAtRelease);
     setCutResult(result);
     playSliceSound();
 
-    const midPx = toCanvasPx(result.cutMidpoint, w, h, obj.defaultAngle);
+    const midPx = toCanvasPx(result.cutMidpoint, w, h, poseAtRelease);
     spawnParticles(midPx, obj.palette.particle);
     onCutComplete?.(result);
   };
 
   const { w, h } = boardSize;
   const leftLabelPx = cutResult
-    ? toCanvasPx(cutResult.leftCentroid, w, h, obj.defaultAngle)
+    ? toCanvasPx(cutResult.leftCentroid, w, h, cutPose)
     : null;
   const rightLabelPx = cutResult
-    ? toCanvasPx(cutResult.rightCentroid, w, h, obj.defaultAngle)
+    ? toCanvasPx(cutResult.rightCentroid, w, h, cutPose)
     : null;
   const labelShift = Math.min(w, h) * 0.36 * 0.2 * splitProgress;
 

@@ -1,7 +1,7 @@
 import type { ChallengePayload } from './types';
 
 const VALID_OBJECT_MIN = 1;
-const VALID_OBJECT_MAX = 8;
+const VALID_OBJECT_MAX = 10;
 const TARGET_MIN = 15;
 const TARGET_MAX = 85;
 const MAX_NICKNAME_LEN = 8;
@@ -101,7 +101,7 @@ export function decodeChallenge(token: string): ChallengePayload | null {
     if (
       typeof parsed.s !== 'number' ||
       !Number.isInteger(parsed.s) ||
-      (parsed.s !== 1 && parsed.s !== 2)
+      (parsed.s !== 1 && parsed.s !== 2 && parsed.s !== 3)
     ) {
       return null;
     }

@@ -81,6 +81,9 @@ const sausageTube = makeCurvedTube(
   1.16,
 );
 
+const orangeOutline = makeEllipsePolygon(0.76, 0.76, 36);
+const jellyOutline = makeRoundedRectPolygon(1.26, 0.96, 0.34, 8);
+
 export const FOOD_OBJECTS: FoodObjectDef[] = [
   // Stage 1: 기본 (고정된 대칭/단순 물체)
   {
@@ -267,6 +270,56 @@ export const FOOD_OBJECTS: FoodObjectDef[] = [
       cutBorder: '#6e1e13',
       accent: '#7d281b',
       particle: '#d95c48',
+    },
+  },
+
+  // Stage 3: 움직임 (타이밍 도전 맛보기)
+  {
+    id: 9,
+    slug: 'orange',
+    name: '굴러가는 오렌지',
+    stage: 3,
+    emoji: '🍊',
+    outline: orangeOutline,
+    convexParts: [orangeOutline],
+    defaultAngle: 0,
+    thickness: 0.13,
+    motion: 'roll',
+    style: 'orange',
+    palette: {
+      outer: '#f28718',
+      outerDark: '#c4600a',
+      mid: '#fff5df',
+      flesh: '#ffaa2b',
+      fleshLight: '#ffd166',
+      cutFace: '#ffe8b5',
+      cutBorder: '#d96e0b',
+      accent: '#ffffff',
+      particle: '#ff9d24',
+    },
+  },
+  {
+    id: 10,
+    slug: 'jelly',
+    name: '흔들리는 젤리',
+    stage: 3,
+    emoji: '🍮',
+    outline: jellyOutline,
+    convexParts: [jellyOutline],
+    defaultAngle: 0,
+    thickness: 0.18,
+    motion: 'wobble',
+    style: 'jelly',
+    palette: {
+      outer: '#e8587a',
+      outerDark: '#b83556',
+      mid: '#ffd1dc',
+      flesh: '#ff7092',
+      fleshLight: '#ffb0c4',
+      cutFace: '#ffe0e8',
+      cutBorder: '#c93c60',
+      accent: '#ffffff',
+      particle: '#ff7092',
     },
   },
 ];

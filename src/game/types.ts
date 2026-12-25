@@ -8,7 +8,9 @@ export interface LineSegment {
   b: Point;
 }
 
-export type StageLevel = 1 | 2;
+export type StageLevel = 1 | 2 | 3;
+
+export type MotionMode = 'none' | 'roll' | 'wobble';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -26,7 +28,7 @@ export interface ObjectPalette {
 }
 
 export interface FoodObjectDef {
-  id: number; // 1..8 (URL key `o`)
+  id: number; // 1..10 (URL key `o`)
   slug: string;
   name: string;
   stage: StageLevel;
@@ -39,6 +41,8 @@ export interface FoodObjectDef {
   defaultAngle: number;
   /** Extrusion thickness ratio for 2.5D depth shadow */
   thickness: number;
+  /** Optional Stage 3 motion pattern */
+  motion?: MotionMode;
   palette: ObjectPalette;
   /** Visual texture style inside the object */
   style:
@@ -49,7 +53,9 @@ export interface FoodObjectDef {
     | 'banana'
     | 'carrot'
     | 'bread'
-    | 'sausage';
+    | 'sausage'
+    | 'orange'
+    | 'jelly';
 }
 
 export interface CutResult {

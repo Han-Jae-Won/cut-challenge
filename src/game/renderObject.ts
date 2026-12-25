@@ -334,6 +334,84 @@ function drawFoodSurface(
       ctx.lineTo(x + scale * 0.07, scale * 0.12);
       ctx.stroke();
     }
+    return;
+  }
+
+  if (style === 'orange') {
+    // White pith ring + vibrant segmented citrus flesh
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 0.69, 0, Math.PI * 2);
+    ctx.fillStyle = palette.mid ?? '#fff5df';
+    ctx.fill();
+
+    const grad = ctx.createRadialGradient(
+      -scale * 0.12,
+      -scale * 0.14,
+      scale * 0.06,
+      0,
+      0,
+      scale * 0.65,
+    );
+    grad.addColorStop(0, palette.fleshLight);
+    grad.addColorStop(0.65, palette.flesh);
+    grad.addColorStop(1, '#e8780f');
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 0.63, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 8 citrus segments
+    ctx.strokeStyle = 'rgba(255, 246, 224, 0.85)';
+    ctx.lineWidth = scale * 0.028;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * scale * 0.64, Math.sin(a) * scale * 0.64);
+      ctx.stroke();
+    }
+
+    // Center core dot
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 0.085, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff6df';
+    ctx.fill();
+    return;
+  }
+
+  if (style === 'jelly') {
+    const grad = ctx.createRadialGradient(
+      -scale * 0.18,
+      -scale * 0.22,
+      scale * 0.06,
+      0,
+      0,
+      scale * 0.78,
+    );
+    grad.addColorStop(0, '#ffd4df');
+    grad.addColorStop(0.45, palette.fleshLight);
+    grad.addColorStop(0.85, palette.flesh);
+    grad.addColorStop(1, '#d64166');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-scale, -scale, scale * 2, scale * 2);
+
+    // Glossy translucent shine highlights
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-scale * 0.28, -scale * 0.2, scale * 0.22, scale * 0.085, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.beginPath();
+    ctx.arc(scale * 0.3, -scale * 0.14, scale * 0.055, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cute subtle cream swirl ring on top
+    ctx.strokeStyle = 'rgba(255, 232, 238, 0.5)';
+    ctx.lineWidth = scale * 0.04;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, scale * 0.44, scale * 0.28, 0, 0, Math.PI * 2);
+    ctx.stroke();
   }
 }
 

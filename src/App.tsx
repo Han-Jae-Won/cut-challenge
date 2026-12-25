@@ -5,6 +5,13 @@ import {
   readChallengeFromUrl,
   sanitizeNickname,
 } from './game/challenge';
+import {
+  buildAccuracyEmojiBar,
+  buildDailyShareText,
+  getDailyPuzzle,
+  loadDailyRecord,
+  saveDailyRecord,
+} from './game/daily';
 import { FOOD_OBJECTS, getFoodObjectById, pickRandomObject } from './game/objects';
 import { generateResultCard } from './game/resultCard';
 import {
@@ -28,6 +35,9 @@ import type {
 export default function App() {
   // Detect incoming challenge link once on mount
   const initialChallenge = useMemo(() => readChallengeFromUrl(), []);
+  const dailyPuzzle = useMemo(() => getDailyPuzzle(), []);
+  const [dailyRecord, setDailyRecord] = useState(() => loadDailyRecord(dailyPuzzle.dateKey));
+  const [isDailyPlay, setIsDailyPlay] = useState(false);
 
   const [screen, setScreen] = useState<ScreenMode>(() => {
     if (initialChallenge.present) {
@@ -178,6 +188,7 @@ export default function App() {
   };
 
   const startHomeCut = () => {
+    setIsDailyPlay(false);
     setIsChallengePlay(false);
     setIncomingChallenge(null);
     setRematchSeed(null);
@@ -188,8 +199,28 @@ export default function App() {
     setScreen('play');
   };
 
+  const startDailyChallenge = () => {
+    clearChallengeQuery();
+    setIsDailyPlay(true);
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setCurrentObj(dailyPuzzle.obj);
+    setTargetLeftPct(dailyPuzzle.targetLeftPct);
+    setCutResult(null);
+    setHintMessage(
+      dailyPuzzle.obj.stage === 3
+        ? `오늘의 데일리 #${dailyPuzzle.puzzleNumber} · 타이밍을 맞춰 그어보세요!`
+        : `오늘의 데일리 #${dailyPuzzle.puzzleNumber} · 스와이프해 자르세요`,
+    );
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
   const startAcceptChallenge = () => {
     if (!incomingChallenge) return;
+    setIsDailyPlay(false);
     setIsChallengePlay(true);
     setCurrentObj(getFoodObjectById(incomingChallenge.o));
     setTargetLeftPct(incomingChallenge.t);
@@ -202,7 +233,11 @@ export default function App() {
 
   const handleRetrySame = () => {
     setCutResult(null);
-    setHintMessage('다시 한 번 스와이프해 보세요');
+    setHintMessage(
+      currentObj.stage === 3
+        ? '움직임을 보고 다시 한 번 그어보세요!'
+        : '다시 한 번 스와이프해 보세요',
+    );
     setHintIsError(false);
     setBoardResetKey((k) => k + 1);
     setScreen('play');
@@ -212,13 +247,18 @@ export default function App() {
     clearChallengeQuery();
     const nextObj = pickRandomObject(currentObj.id);
     const nextTarget = pickRandomTarget('normal');
+    setIsDailyPlay(false);
     setIncomingChallenge(null);
     setRematchSeed(null);
     setIsChallengePlay(false);
     setCurrentObj(nextObj);
     setTargetLeftPct(nextTarget);
     setCutResult(null);
-    setHintMessage('원하는 위치로 스와이프해 자르세요');
+    setHintMessage(
+      nextObj.stage === 3
+        ? '움직이는 물체! 타이밍을 맞춰 그어보세요'
+        : '원하는 위치로 스와이프해 자르세요',
+    );
     setHintIsError(false);
     setBoardResetKey((k) => k + 1);
     setScreen('play');
@@ -226,6 +266,7 @@ export default function App() {
 
   const handleGoHome = () => {
     clearChallengeQuery();
+    setIsDailyPlay(false);
     setIncomingChallenge(null);
     setRematchSeed(null);
     setIsChallengePlay(false);
@@ -243,6 +284,18 @@ export default function App() {
     setMyErrorPct(err);
     setHintMessage(`${formatPct(result.leftPct)} : ${formatPct(result.rightPct)}`);
     setHintIsError(false);
+
+    if (isDailyPlay && !dailyRecord) {
+      const record = {
+        dateKey: dailyPuzzle.dateKey,
+        puzzleNumber: dailyPuzzle.puzzleNumber,
+        errorPct: err,
+        leftPct: result.leftPct,
+        rightPct: result.rightPct,
+      };
+      saveDailyRecord(record);
+      setDailyRecord(record);
+    }
 
     if (err === 0 || err <= 0.5) playResultSound('perfect');
     else if (err <= 2.0) playResultSound('good');
@@ -269,19 +322,32 @@ export default function App() {
     setHintIsError(true);
   };
 
-  const copyLink = async () => {
+  const copyTextWithFallback = async (text: string, successMsg: string) => {
     try {
-      await navigator.clipboard.writeText(outgoingUrl);
-      showToast('도전장 링크가 복사됐어요');
+      await navigator.clipboard.writeText(text);
+      showToast(successMsg);
     } catch {
       const textarea = document.createElement('textarea');
-      textarea.value = outgoingUrl;
+      textarea.value = text;
       document.body.appendChild(textarea);
       textarea.select();
       document.execCommand('copy');
       document.body.removeChild(textarea);
-      showToast('도전장 링크가 복사됐어요');
+      showToast(successMsg);
     }
+  };
+
+  const copyLink = async () => {
+    await copyTextWithFallback(outgoingUrl, '도전장 링크가 복사됐어요');
+  };
+
+  const copyDailyEmoji = async () => {
+    const cleanBase =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://cut-challenge.vercel.app';
+    const text = buildDailyShareText(dailyPuzzle, myErrorPct, cleanBase);
+    await copyTextWithFallback(text, '데일리 이모지 결과를 복사했어요');
   };
 
   const downloadCard = () => {
@@ -406,6 +472,20 @@ export default function App() {
             자르기 시작
           </button>
 
+          <button
+            id="daily-challenge-btn"
+            type="button"
+            className="daily-entry-btn"
+            onClick={startDailyChallenge}
+          >
+            <span>
+              {dailyPuzzle.obj.emoji} 오늘의 데일리 #{dailyPuzzle.puzzleNumber} ({dailyPuzzle.displayDate})
+            </span>
+            <span className="daily-entry-tag">
+              {dailyRecord ? `완료 · ${formatError(dailyRecord.errorPct)}` : `${dailyPuzzle.targetLeftPct}:${100 - dailyPuzzle.targetLeftPct} 도전`}
+            </span>
+          </button>
+
           <p className="home-caption">설치·가입 없이 바로 해요</p>
         </main>
       )}
@@ -509,11 +589,14 @@ export default function App() {
         </main>
       )}
 
-      {/* 2-3. 결과 화면 (혼자 하기) */}
+      {/* 2-3. 결과 화면 (혼자 하기 / 데일리) */}
       {screen === 'result' && cutResult && (
         <main className="screen-main">
           <section className="surface-card">
             <span className="error-hero-label">
+              {isDailyPlay
+                ? `데일리 #${dailyPuzzle.puzzleNumber} · `
+                : ''}
               {currentObj.emoji} {currentObj.name} · 목표 {targetLeftPct} : {targetRightPct}
             </span>
             <h1 className="error-hero-value">오차 {formatError(myErrorPct)}</h1>
@@ -523,6 +606,11 @@ export default function App() {
             >
               {grade.label}
             </span>
+            {isDailyPlay && (
+              <div className="daily-emoji-bar" aria-label="데일리 정확도 이모지">
+                {buildAccuracyEmojiBar(myErrorPct)}
+              </div>
+            )}
             <span className="split-summary-line">
               실제 비율 {formatPct(cutResult.leftPct)} : {formatPct(cutResult.rightPct)}
             </span>
@@ -556,6 +644,16 @@ export default function App() {
           </button>
 
           <div className="share-extra-row">
+            {isDailyPlay && (
+              <button
+                id="copy-daily-emoji-btn"
+                type="button"
+                className="text-link-btn"
+                onClick={() => void copyDailyEmoji()}
+              >
+                이모지 복사
+              </button>
+            )}
             <button type="button" className="text-link-btn" onClick={() => void copyLink()}>
               링크만 복사
             </button>
