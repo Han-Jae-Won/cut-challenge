@@ -97,4 +97,5 @@ export type ScreenMode =
   | 'play'
   | 'result'
   | 'challenge_result'
-  | 'invalid_challenge';
+  | 'invalid_challenge'
+  | 'zen';

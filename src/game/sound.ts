@@ -128,3 +128,53 @@ export function playInvalidSound(): void {
   osc.start(now);
   osc.stop(now + 0.11);
 }
+
+/** Punchy, pitch-rising chop sound that escalates satisfyingly with combo count */
+export function playChopComboSound(combo: number): void {
+  const ctx = getContext();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  const boost = Math.min(1.65, 1 + combo * 0.045);
+
+  // Crisp slice swoosh
+  const bufferSize = Math.floor(ctx.sampleRate * 0.095);
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.4);
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(1600 * boost, now);
+  filter.frequency.exponentialRampToValueAtTime(580 * boost, now + 0.09);
+  filter.Q.value = 1.6;
+
+  const noiseGain = ctx.createGain();
+  noiseGain.gain.setValueAtTime(0.001, now);
+  noiseGain.gain.linearRampToValueAtTime(0.22, now + 0.01);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+  noise.connect(filter);
+  filter.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  noise.start(now);
+
+  // Bright wood/marimba pop rising slightly with each cut
+  const pop = ctx.createOscillator();
+  const popGain = ctx.createGain();
+  pop.type = 'triangle';
+  pop.frequency.setValueAtTime(210 * boost, now + 0.012);
+  pop.frequency.exponentialRampToValueAtTime(92 * boost, now + 0.085);
+  popGain.gain.setValueAtTime(0.001, now + 0.012);
+  popGain.gain.linearRampToValueAtTime(0.16, now + 0.02);
+  popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+  pop.connect(popGain);
+  popGain.connect(ctx.destination);
+  pop.start(now + 0.012);
+  pop.stop(now + 0.095);
+}

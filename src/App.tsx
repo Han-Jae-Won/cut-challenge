@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CuttingBoard } from './components/CuttingBoard';
+import { FreeSliceBoard } from './components/FreeSliceBoard';
 import { ObjectPicker } from './components/ObjectPicker';
 import { RatioBar } from './components/RatioBar';
 import {
@@ -44,6 +45,8 @@ export default function App() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [localStats, setLocalStats] = useState(() => loadLocalStats());
   const [isNewBest, setIsNewBest] = useState(false);
+  const [zenStats, setZenStats] = useState({ pieces: 1, slices: 0 });
+  const [zenResetKey, setZenResetKey] = useState(0);
 
   const [screen, setScreen] = useState<ScreenMode>(() => {
     if (initialChallenge.present) {
@@ -284,6 +287,28 @@ export default function App() {
     setScreen('home');
   };
 
+  const handleZenStatsChange = useCallback((pieces: number, slices: number) => {
+    setZenStats({ pieces, slices });
+  }, []);
+
+  const startZenMode = () => {
+    clearChallengeQuery();
+    setIsDailyPlay(false);
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setZenStats({ pieces: 1, slices: 0 });
+    setZenResetKey((k) => k + 1);
+    setScreen('zen');
+  };
+
+  const handleZenNewObject = () => {
+    const nextObj = pickRandomObject(currentObj.id);
+    setCurrentObj(nextObj);
+    setZenStats({ pieces: 1, slices: 0 });
+    setZenResetKey((k) => k + 1);
+  };
+
   const handleSelectObject = (obj: FoodObjectDef) => {
     clearChallengeQuery();
     setPickerOpen(false);
@@ -292,6 +317,11 @@ export default function App() {
     setIncomingChallenge(null);
     setRematchSeed(null);
     setCurrentObj(obj);
+    if (screen === 'zen') {
+      setZenStats({ pieces: 1, slices: 0 });
+      setZenResetKey((k) => k + 1);
+      return;
+    }
     setTargetLeftPct(pickRandomTarget('normal'));
     setCutResult(null);
     setIsNewBest(false);
@@ -520,6 +550,16 @@ export default function App() {
             <span className="daily-entry-tag">
               {dailyRecord ? `완료 · ${formatError(dailyRecord.errorPct)}` : `${dailyPuzzle.targetLeftPct}:${100 - dailyPuzzle.targetLeftPct} 도전`}
             </span>
+          </button>
+
+          <button
+            id="zen-mode-btn"
+            type="button"
+            className="zen-entry-btn"
+            onClick={startZenMode}
+          >
+            <span>💥 스트레스 해소 · 무한 썰기</span>
+            <span className="zen-entry-tag">점수 없음</span>
           </button>
 
           <p className="home-caption">설치·가입 없이 바로 해요</p>
@@ -800,6 +840,56 @@ export default function App() {
           >
             새 게임 하기
           </button>
+        </main>
+      )}
+
+      {/* 스트레스 해소 · 무한 썰기 모드 */}
+      {screen === 'zen' && (
+        <main className="screen-main">
+          <div className="ratio-header">
+            <span className="ratio-kicker">
+              {currentObj.emoji} {currentObj.name} · 마음껏 그어서 잘게 썰어요
+            </span>
+            <div className="zen-stats-row">
+              <span className="zen-stat-pill">칼질 {zenStats.slices}회</span>
+              <span className="zen-stat-pill soft">{zenStats.pieces}조각</span>
+            </div>
+          </div>
+
+          <FreeSliceBoard
+            obj={currentObj}
+            resetKey={zenResetKey}
+            onStatsChange={handleZenStatsChange}
+            height={400}
+          />
+
+          <button
+            id="zen-new-object-btn"
+            type="button"
+            className="btn-primary"
+            onClick={handleZenNewObject}
+          >
+            새 물체 올리기
+          </button>
+
+          <div className="btn-secondary-row">
+            <button
+              id="zen-pick-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={() => setPickerOpen(true)}
+            >
+              물체 고르기
+            </button>
+            <button
+              id="zen-back-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={handleGoHome}
+            >
+              대결 모드로
+            </button>
+          </div>
         </main>
       )}
 
