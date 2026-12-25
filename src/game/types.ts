@@ -98,4 +98,6 @@ export type ScreenMode =
   | 'result'
   | 'challenge_result'
   | 'invalid_challenge'
-  | 'zen';
+  | 'zen'
+  | 'daejanggeum_play'
+  | 'daejanggeum_result';

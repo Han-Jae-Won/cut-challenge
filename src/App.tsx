@@ -9,6 +9,14 @@ import {
   sanitizeNickname,
 } from './game/challenge';
 import {
+  buildDaejanggeumShareText,
+  computeAverageError,
+  createDaejanggeumCourse,
+  getRoyalRank,
+  type DaejanggeumResultItem,
+  type DaejanggeumRound,
+} from './game/daejanggeum';
+import {
   buildAccuracyEmojiBar,
   buildDailyShareText,
   getDailyPuzzle,
@@ -47,6 +55,11 @@ export default function App() {
   const [isNewBest, setIsNewBest] = useState(false);
   const [zenStats, setZenStats] = useState({ pieces: 1, slices: 0 });
   const [zenResetKey, setZenResetKey] = useState(0);
+  const [djgCourse, setDjgCourse] = useState<DaejanggeumRound[]>([]);
+  const [djgIndex, setDjgIndex] = useState(0);
+  const [djgResults, setDjgResults] = useState<DaejanggeumResultItem[]>([]);
+  const [djgResetKey, setDjgResetKey] = useState(0);
+  const [djgCutDone, setDjgCutDone] = useState(false);
 
   const [screen, setScreen] = useState<ScreenMode>(() => {
     if (initialChallenge.present) {
@@ -309,6 +322,81 @@ export default function App() {
     setZenResetKey((k) => k + 1);
   };
 
+  const startDaejanggeum = () => {
+    clearChallengeQuery();
+    const course = createDaejanggeumCourse();
+    setIsDailyPlay(false);
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setDjgCourse(course);
+    setDjgIndex(0);
+    setDjgResults([]);
+    setDjgCutDone(false);
+    setCurrentObj(course[0].obj);
+    setTargetLeftPct(course[0].targetLeftPct);
+    setHintMessage('어명이오! 첫 번째 식재료를 정갈히 썰어보시오');
+    setHintIsError(false);
+    setDjgResetKey((k) => k + 1);
+    setScreen('daejanggeum_play');
+  };
+
+  const handleDjgCutComplete = (result: CutResult) => {
+    const round = djgCourse[djgIndex];
+    if (!round) return;
+    const err = computeErrorPct(result.leftPct, round.targetLeftPct);
+    setDjgCutDone(true);
+    setHintMessage(`오차 ${formatError(err)} · ${formatPct(result.leftPct)} : ${formatPct(result.rightPct)}`);
+    setHintIsError(false);
+
+    if (err === 0 || err <= 0.5) playResultSound('perfect');
+    else if (err <= 2.0) playResultSound('good');
+    else if (err <= 5.0) playResultSound('ok');
+    else playResultSound('miss');
+
+    const updated = [
+      ...djgResults,
+      {
+        round,
+        errorPct: err,
+        leftPct: result.leftPct,
+        rightPct: result.rightPct,
+      },
+    ];
+    setDjgResults(updated);
+
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      if (djgIndex + 1 < djgCourse.length) {
+        const nextIdx = djgIndex + 1;
+        const nextRound = djgCourse[nextIdx];
+        setDjgIndex(nextIdx);
+        setDjgCutDone(false);
+        setCurrentObj(nextRound.obj);
+        setTargetLeftPct(nextRound.targetLeftPct);
+        setHintMessage(
+          nextRound.stage === 3
+            ? '최종 시험! 움직이는 식재료를 정확히 베시오'
+            : `${nextRound.courseLabel} · 신중히 그어보시오`,
+        );
+        setHintIsError(false);
+        setDjgResetKey((k) => k + 1);
+      } else {
+        setDjgCutDone(false);
+        setScreen('daejanggeum_result');
+      }
+    }, 1150);
+  };
+
+  const copyDaejanggeumShare = async () => {
+    const cleanBase =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://cut-challenge.vercel.app';
+    const text = buildDaejanggeumShareText(djgResults, cleanBase);
+    await copyTextWithFallback(text, '수라간 품계 결과를 복사했어요');
+  };
+
   const handleSelectObject = (obj: FoodObjectDef) => {
     clearChallengeQuery();
     setPickerOpen(false);
@@ -560,6 +648,16 @@ export default function App() {
           >
             <span>💥 스트레스 해소 · 무한 썰기</span>
             <span className="zen-entry-tag">점수 없음</span>
+          </button>
+
+          <button
+            id="djg-mode-btn"
+            type="button"
+            className="djg-entry-btn"
+            onClick={startDaejanggeum}
+          >
+            <span>👑 대장금 모드 · 수라간 3연속 시험</span>
+            <span className="djg-entry-tag">품계 판정</span>
           </button>
 
           <p className="home-caption">설치·가입 없이 바로 해요</p>
@@ -892,6 +990,116 @@ export default function App() {
           </div>
         </main>
       )}
+
+      {/* 대장금 모드 · 수라간 3연속 시험 */}
+      {screen === 'daejanggeum_play' && djgCourse[djgIndex] && (
+        <main className="screen-main">
+          <div className="djg-progress-row">
+            {djgCourse.map((c, idx) => {
+              const cls =
+                idx < djgIndex ? 'done' : idx === djgIndex ? 'active' : '';
+              return (
+                <span key={c.courseLabel} className={`djg-step-pip ${cls}`}>
+                  {idx + 1}과 {idx < djgIndex ? '✓' : ''}
+                </span>
+              );
+            })}
+          </div>
+
+          <div className="ratio-header">
+            <span className="ratio-kicker">
+              {djgCourse[djgIndex].courseLabel} · {djgCourse[djgIndex].obj.emoji}{' '}
+              {djgCourse[djgIndex].obj.name}
+            </span>
+            <h1 className="ratio-pill" style={{ margin: 0 }}>
+              <span>{djgCourse[djgIndex].targetLeftPct}</span>
+              <span className="ratio-colon">:</span>
+              <span>{100 - djgCourse[djgIndex].targetLeftPct}</span>
+            </h1>
+          </div>
+
+          <CuttingBoard
+            key={`djg-${djgResetKey}`}
+            obj={djgCourse[djgIndex].obj}
+            interactive={!djgCutDone}
+            resetKey={`djg-${djgResetKey}`}
+            targetLeftPct={djgCourse[djgIndex].targetLeftPct}
+            onCutComplete={handleDjgCutComplete}
+            onInvalidCut={handleInvalidCut}
+            height={380}
+          />
+
+          <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
+            {hintMessage}
+          </div>
+        </main>
+      )}
+
+      {/* 대장금 모드 품계 결과 */}
+      {screen === 'daejanggeum_result' && djgResults.length > 0 && (() => {
+        const avg = computeAverageError(djgResults);
+        const rank = getRoyalRank(avg);
+        return (
+          <main className="screen-main">
+            <section className="djg-rank-card">
+              <span className="ratio-kicker">수라간 3연속 시험 결과</span>
+              <div className="djg-rank-emoji">{rank.emoji}</div>
+              <h1 className="djg-rank-title" style={{ color: rank.color }}>
+                {rank.title}
+              </h1>
+              <span
+                className="grade-badge tabular"
+                style={{ color: rank.color, background: rank.bg }}
+              >
+                평균 오차 {formatError(avg)}
+              </span>
+              <p className="djg-rank-comment">{rank.comment}</p>
+
+              <div className="djg-round-list">
+                {djgResults.map((item, idx) => (
+                  <div key={item.round.courseLabel} className="djg-round-item">
+                    <span>
+                      {idx + 1}과 · {item.round.obj.emoji} {item.round.obj.name}
+                    </span>
+                    <span className="tabular">
+                      {item.round.targetLeftPct}:{100 - item.round.targetLeftPct} · 오차{' '}
+                      <strong>{formatError(item.errorPct)}</strong>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <button
+              id="djg-share-btn"
+              type="button"
+              className="btn-primary"
+              onClick={() => void copyDaejanggeumShare()}
+            >
+              품계 결과 복사해 자랑하기
+            </button>
+
+            <div className="btn-secondary-row">
+              <button
+                id="djg-retry-btn"
+                type="button"
+                className="btn-secondary"
+                onClick={startDaejanggeum}
+              >
+                다시 응시하기
+              </button>
+              <button
+                id="djg-home-btn"
+                type="button"
+                className="btn-secondary"
+                onClick={handleGoHome}
+              >
+                홈으로
+              </button>
+            </div>
+          </main>
+        );
+      })()}
 
       <ObjectPicker
         open={pickerOpen}
