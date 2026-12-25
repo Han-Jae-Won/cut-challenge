@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CuttingBoard } from './components/CuttingBoard';
+import { ObjectPicker } from './components/ObjectPicker';
+import { RatioBar } from './components/RatioBar';
 import {
   buildChallengeUrl,
   readChallengeFromUrl,
@@ -14,6 +16,7 @@ import {
 } from './game/daily';
 import { FOOD_OBJECTS, getFoodObjectById, pickRandomObject } from './game/objects';
 import { generateResultCard } from './game/resultCard';
+import { loadLocalStats, recordCutStat } from './game/stats';
 import {
   compareErrors,
   computeErrorPct,
@@ -38,6 +41,9 @@ export default function App() {
   const dailyPuzzle = useMemo(() => getDailyPuzzle(), []);
   const [dailyRecord, setDailyRecord] = useState(() => loadDailyRecord(dailyPuzzle.dateKey));
   const [isDailyPlay, setIsDailyPlay] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [localStats, setLocalStats] = useState(() => loadLocalStats());
+  const [isNewBest, setIsNewBest] = useState(false);
 
   const [screen, setScreen] = useState<ScreenMode>(() => {
     if (initialChallenge.present) {
@@ -278,8 +284,32 @@ export default function App() {
     setScreen('home');
   };
 
+  const handleSelectObject = (obj: FoodObjectDef) => {
+    clearChallengeQuery();
+    setPickerOpen(false);
+    setIsDailyPlay(false);
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setCurrentObj(obj);
+    setTargetLeftPct(pickRandomTarget('normal'));
+    setCutResult(null);
+    setIsNewBest(false);
+    setHintMessage(
+      obj.stage === 3
+        ? '움직이는 물체! 타이밍을 맞춰 그어보세요'
+        : '원하는 위치로 스와이프해 자르세요',
+    );
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
   const handleCutComplete = (result: CutResult) => {
     const err = computeErrorPct(result.leftPct, targetLeftPct);
+    const statRes = recordCutStat(err);
+    setLocalStats(statRes.stats);
+    setIsNewBest(statRes.isNewBest && statRes.stats.totalCuts > 1);
     setCutResult(result);
     setMyErrorPct(err);
     setHintMessage(`${formatPct(result.leftPct)} : ${formatPct(result.rightPct)}`);
@@ -413,11 +443,17 @@ export default function App() {
 
         <div className="top-actions">
           {screen !== 'invalid_challenge' && (
-            <span className="stage-chip">
+            <button
+              id="stage-picker-btn"
+              type="button"
+              className="stage-chip stage-chip-btn"
+              onClick={() => setPickerOpen(true)}
+              aria-label="물체 고르기 열기"
+            >
               {isChallengePlay && incomingChallenge
                 ? `${incomingChallenge.r}번째 대결`
-                : `${currentObj.stage}단계 · ${currentObj.name}`}
-            </span>
+                : `${currentObj.stage}단계 · ${currentObj.name} ▾`}
+            </button>
           )}
           <button
             id="sound-toggle-btn"
@@ -578,6 +614,7 @@ export default function App() {
             obj={currentObj}
             interactive={!cutResult}
             resetKey={boardResetKey}
+            targetLeftPct={targetLeftPct}
             onCutComplete={handleCutComplete}
             onInvalidCut={handleInvalidCut}
             height={390}
@@ -600,20 +637,26 @@ export default function App() {
               {currentObj.emoji} {currentObj.name} · 목표 {targetLeftPct} : {targetRightPct}
             </span>
             <h1 className="error-hero-value">오차 {formatError(myErrorPct)}</h1>
-            <span
-              className="grade-badge"
-              style={{ color: grade.color, background: grade.bg }}
-            >
-              {grade.label}
-            </span>
+            <div className="badge-row">
+              <span
+                className="grade-badge"
+                style={{ color: grade.color, background: grade.bg }}
+              >
+                {grade.label}
+              </span>
+              {isNewBest && (
+                <span className="best-record-badge">새 최고 기록!</span>
+              )}
+            </div>
             {isDailyPlay && (
               <div className="daily-emoji-bar" aria-label="데일리 정확도 이모지">
                 {buildAccuracyEmojiBar(myErrorPct)}
               </div>
             )}
-            <span className="split-summary-line">
-              실제 비율 {formatPct(cutResult.leftPct)} : {formatPct(cutResult.rightPct)}
-            </span>
+            <RatioBar
+              targetLeftPct={targetLeftPct}
+              actualLeftPct={cutResult.leftPct}
+            />
 
             {cardDataUrl && (
               <div className="card-preview-wrap">
@@ -707,10 +750,10 @@ export default function App() {
               </div>
             </div>
 
-            <span className="split-summary-line">
-              {currentObj.emoji} {targetLeftPct} : {targetRightPct} · 내 비율{' '}
-              {formatPct(cutResult.leftPct)} : {formatPct(cutResult.rightPct)}
-            </span>
+            <RatioBar
+              targetLeftPct={targetLeftPct}
+              actualLeftPct={cutResult.leftPct}
+            />
 
             {cardDataUrl && (
               <div className="card-preview-wrap">
@@ -759,6 +802,15 @@ export default function App() {
           </button>
         </main>
       )}
+
+      <ObjectPicker
+        open={pickerOpen}
+        currentObjectId={currentObj.id}
+        bestErrorPct={localStats.bestErrorPct}
+        totalCuts={localStats.totalCuts}
+        onSelect={handleSelectObject}
+        onClose={() => setPickerOpen(false)}
+      />
 
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

@@ -27,6 +27,8 @@ interface CuttingBoardProps {
   interactive: boolean;
   /** Incrementing key resets any prior cut animation cleanly */
   resetKey: number | string;
+  /** Optional target left percentage to trigger confetti sparkle on near-perfect cuts */
+  targetLeftPct?: number;
   onCutComplete?: (result: CutResult) => void;
   onInvalidCut?: (reason: string) => void;
   height?: number;
@@ -59,6 +61,7 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
   obj,
   interactive,
   resetKey,
+  targetLeftPct,
   onCutComplete,
   onInvalidCut,
   height = 380,
@@ -81,6 +84,7 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     livePose: { dx: 0, dy: 0, angleDeg: obj.defaultAngle } as Pose,
     cutTime: 0,
     flashAlpha: 0,
+    shakeTime: 0,
     particles: [] as Particle[],
     lastInteractionTime: 0,
     size: { w: 360, h: height },
@@ -94,6 +98,7 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     stateRef.current.livePose = { dx: 0, dy: 0, angleDeg: obj.defaultAngle };
     stateRef.current.cutTime = 0;
     stateRef.current.flashAlpha = 0;
+    stateRef.current.shakeTime = 0;
     stateRef.current.particles = [];
     stateRef.current.lastInteractionTime = performance.now();
   }, [obj.id, obj.defaultAngle, resetKey]);
@@ -162,9 +167,24 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
       const cx = w * 0.5;
       const cy = h * 0.5;
 
+      const st = stateRef.current;
+      let shakeX = 0;
+      let shakeY = 0;
+      if (st.shakeTime > 0) {
+        const elapsed = ts - st.shakeTime;
+        if (elapsed < 220) {
+          const decay = 1 - elapsed / 220;
+          shakeX = Math.sin(elapsed * 0.09) * 4.5 * decay;
+          shakeY = Math.cos(elapsed * 0.12) * 3.0 * decay;
+        } else {
+          st.shakeTime = 0;
+        }
+      }
+
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
+      ctx.translate(shakeX, shakeY);
 
       // Subtle warm wooden cutting board surface
       const pad = 12;
@@ -205,7 +225,6 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      const st = stateRef.current;
       let progress = 0;
       let activePose: Pose;
 
@@ -357,20 +376,22 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     };
   };
 
-  const spawnParticles = (origin: Point, color: string) => {
+  const spawnParticles = (origin: Point, color: string, celebrate = false) => {
     const list: Particle[] = [];
-    for (let i = 0; i < 16; i++) {
-      const angle = (Math.PI * 2 * i) / 16 + (Math.random() - 0.5) * 0.4;
-      const speed = 70 + Math.random() * 140;
+    const count = celebrate ? 34 : 18;
+    const confettiColors = [color, '#f2b938', '#3fb870', '#ff6b6b', '#4d96ff', '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+      const speed = (celebrate ? 95 : 70) + Math.random() * (celebrate ? 200 : 140);
       list.push({
         x: origin.x,
         y: origin.y,
         vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed - 60,
-        size: 3 + Math.random() * 4.5,
+        vy: Math.sin(angle) * speed - (celebrate ? 95 : 60),
+        size: (celebrate ? 3.5 : 3) + Math.random() * 4.5,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.25,
-        color,
+        maxLife: (celebrate ? 0.65 : 0.42) + Math.random() * 0.3,
+        color: celebrate ? confettiColors[i % confettiColors.length] : color,
       });
     }
     stateRef.current.particles = list;
@@ -421,16 +442,30 @@ export const CuttingBoard: React.FC<CuttingBoardProps> = ({
     }
 
     const { result } = evaluated;
+    const isNearPerfect =
+      targetLeftPct !== undefined &&
+      Math.abs(result.leftPct - targetLeftPct) <= 0.5;
+
+    const now = performance.now();
     stateRef.current.cut = result;
     stateRef.current.cutPose = poseAtRelease;
-    stateRef.current.cutTime = performance.now();
+    stateRef.current.cutTime = now;
     stateRef.current.flashAlpha = 1;
+    stateRef.current.shakeTime = now;
     setCutPose(poseAtRelease);
     setCutResult(result);
     playSliceSound();
 
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      try {
+        navigator.vibrate(isNearPerfect ? [18, 36, 22] : 16);
+      } catch {
+        // ignore unsupported vibrate errors
+      }
+    }
+
     const midPx = toCanvasPx(result.cutMidpoint, w, h, poseAtRelease);
-    spawnParticles(midPx, obj.palette.particle);
+    spawnParticles(midPx, obj.palette.particle, isNearPerfect);
     onCutComplete?.(result);
   };
 
