@@ -80,6 +80,8 @@ export default function App() {
   const [missionStars, setMissionStars] = useState<0 | 1 | 2 | 3>(0);
   const [missionResetKey, setMissionResetKey] = useState(0);
   const [missionCutDone, setMissionCutDone] = useState(false);
+  const [streak, setStreak] = useState(0);
+  const [blindMode, setBlindMode] = useState(false);
 
   const handleWebGLError = useCallback(() => {
     setUse3D(false);
@@ -497,6 +499,7 @@ export default function App() {
     const statRes = recordCutStat(err);
     setLocalStats(statRes.stats);
     setIsNewBest(statRes.isNewBest && statRes.stats.totalCuts > 1);
+    setStreak((prev) => (err <= 3.0 ? prev + 1 : 0));
     setCutResult(result);
     setMyErrorPct(err);
     setHintMessage(`${formatPct(result.leftPct)} : ${formatPct(result.rightPct)}`);
@@ -844,7 +847,7 @@ export default function App() {
       {screen === 'play' && (
         <main className="screen-main">
           <div className="ratio-header">
-            <div className="object-title-row">
+            <div className="object-title-row" style={{ flexWrap: 'wrap' }}>
               <span>{currentObj.emoji}</span>
               <span>{currentObj.name}</span>
               <span
@@ -852,6 +855,19 @@ export default function App() {
               >
                 {isChallengePlay ? '기회 1번' : '연습 · 무제한'}
               </span>
+              {streak >= 2 && (
+                <span className="streak-chip">🔥 {streak}연속</span>
+              )}
+              {!isChallengePlay && (
+                <button
+                  id="blind-toggle-btn"
+                  type="button"
+                  className={`blind-toggle-btn ${blindMode ? 'active' : ''}`}
+                  onClick={() => setBlindMode((v) => !v)}
+                >
+                  {blindMode ? '🙈 가리기 켜짐' : '👀 눈 감고 썰기'}
+                </button>
+              )}
             </div>
             <h1 className="ratio-pill" style={{ margin: 0 }}>
               <span>{targetLeftPct}</span>
@@ -860,30 +876,39 @@ export default function App() {
             </h1>
           </div>
 
-          {use3D ? (
-            <ThreeSliceBoard
-              key={`3d-${boardResetKey}`}
-              obj={currentObj}
-              interactive={!cutResult}
-              resetKey={boardResetKey}
-              targetLeftPct={targetLeftPct}
-              onCutComplete={handleCutComplete}
-              onInvalidCut={handleInvalidCut}
-              onWebGLError={handleWebGLError}
-              height={390}
-            />
-          ) : (
-            <CuttingBoard
-              key={`2d-${boardResetKey}`}
-              obj={currentObj}
-              interactive={!cutResult}
-              resetKey={boardResetKey}
-              targetLeftPct={targetLeftPct}
-              onCutComplete={handleCutComplete}
-              onInvalidCut={handleInvalidCut}
-              height={390}
-            />
-          )}
+          <div className="play-stage-relative">
+            {use3D ? (
+              <ThreeSliceBoard
+                key={`3d-${boardResetKey}`}
+                obj={currentObj}
+                interactive={!cutResult}
+                resetKey={boardResetKey}
+                targetLeftPct={targetLeftPct}
+                onCutComplete={handleCutComplete}
+                onInvalidCut={handleInvalidCut}
+                onWebGLError={handleWebGLError}
+                height={390}
+              />
+            ) : (
+              <CuttingBoard
+                key={`2d-${boardResetKey}`}
+                obj={currentObj}
+                interactive={!cutResult}
+                resetKey={boardResetKey}
+                targetLeftPct={targetLeftPct}
+                onCutComplete={handleCutComplete}
+                onInvalidCut={handleInvalidCut}
+                height={390}
+              />
+            )}
+
+            {blindMode && !cutResult && !isChallengePlay && (
+              <div className="blind-veil" aria-hidden="true">
+                <span className="blind-veil-emoji">🙈</span>
+                <span className="blind-veil-text">감각만으로 {targetLeftPct} : {targetRightPct} 그어보세요!</span>
+              </div>
+            )}
+          </div>
 
           <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
             {hintMessage}
@@ -911,6 +936,9 @@ export default function App() {
               </span>
               {isNewBest && (
                 <span className="best-record-badge">새 최고 기록!</span>
+              )}
+              {streak >= 2 && (
+                <span className="streak-chip">🔥 {streak}연속 정확</span>
               )}
             </div>
             {isDailyPlay && (
@@ -942,6 +970,25 @@ export default function App() {
             </div>
           </section>
 
+          <div className="btn-secondary-row">
+            <button
+              id="other-object-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={handleNewRandomGame}
+            >
+              다른 물체
+            </button>
+            <button
+              id="retry-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={handleRetrySame}
+            >
+              다시 자르기
+            </button>
+          </div>
+
           <button
             id="send-challenge-btn"
             type="button"
@@ -967,25 +1014,6 @@ export default function App() {
             </button>
             <button type="button" className="text-link-btn" onClick={downloadCard}>
               이미지 저장
-            </button>
-          </div>
-
-          <div className="btn-secondary-row">
-            <button
-              id="retry-btn"
-              type="button"
-              className="btn-secondary"
-              onClick={handleRetrySame}
-            >
-              다시 자르기
-            </button>
-            <button
-              id="other-object-btn"
-              type="button"
-              className="btn-secondary"
-              onClick={handleNewRandomGame}
-            >
-              다른 물체
             </button>
           </div>
         </main>

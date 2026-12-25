@@ -434,6 +434,128 @@ export function createFoodTopTexture(obj: FoodObjectDef): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.ellipse(half * 0.88, half * 0.86, unit * 0.38, unit * 0.2, -0.3, Math.PI * 1.1, Math.PI * 1.78);
     ctx.stroke();
+  } else if (obj.style === 'avocado') {
+    const grad = ctx.createRadialGradient(half, py(0.1), 16, half, half, unit * 0.85);
+    grad.addColorStop(0, '#dde69a');
+    grad.addColorStop(0.55, '#9dbc56');
+    grad.addColorStop(0.92, '#4d6f2d');
+    grad.addColorStop(1, '#263d1e');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Soft buttery grain + dark polished pit
+    for (let i = 0; i < 120; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(244,250,210,0.14)' : 'rgba(65,92,28,0.08)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * size, Math.random() * size, 2 + Math.random() * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const pg = ctx.createRadialGradient(half - 16, py(0.15) - 14, 6, half, py(0.2), unit * 0.26);
+    pg.addColorStop(0, '#a37148');
+    pg.addColorStop(0.7, '#643d20');
+    pg.addColorStop(1, '#3d2310');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(half, py(0.2), unit * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (obj.style === 'pizza') {
+    // Baked crust base -> rich marinara -> melted mozzarella -> artisan pepperoni
+    ctx.fillStyle = '#c48335';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = '#a83125';
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(-0.78));
+    ctx.lineTo(px(0.72), py(0.52));
+    ctx.lineTo(px(-0.72), py(0.52));
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#eed078';
+    ctx.beginPath();
+    ctx.moveTo(px(0), py(-0.7));
+    ctx.lineTo(px(0.65), py(0.46));
+    ctx.lineTo(px(-0.65), py(0.46));
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle browned cheese spots
+    for (let i = 0; i < 60; i++) {
+      ctx.fillStyle = 'rgba(182, 118, 28, 0.22)';
+      ctx.beginPath();
+      ctx.arc(
+        half + (Math.random() - 0.5) * unit * 0.9,
+        py(0.1) + (Math.random() - 0.5) * unit * 0.7,
+        3 + Math.random() * 7,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+    }
+
+    // Pepperoni slices
+    for (const pep of [
+      { x: -0.18, y: 0.24, r: 0.12 },
+      { x: 0.2, y: 0.22, r: 0.115 },
+      { x: 0.0, y: -0.12, r: 0.105 },
+    ]) {
+      ctx.fillStyle = '#9e281d';
+      ctx.beginPath();
+      ctx.arc(px(pep.x), py(pep.y), pep.r * unit, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(240, 180, 150, 0.25)';
+      ctx.beginPath();
+      ctx.arc(px(pep.x - 0.03), py(pep.y - 0.03), pep.r * unit * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (obj.style === 'macaron') {
+    const grad = ctx.createRadialGradient(half * 0.86, half * 0.84, 16, half, half, unit * 0.86);
+    grad.addColorStop(0, '#f7dce5');
+    grad.addColorStop(0.65, '#dda0b4');
+    grad.addColorStop(1, '#b6748a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Fine almond-flour eggshell speckle
+    for (let i = 0; i < 160; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(130,72,92,0.12)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * size, Math.random() * size, 1 + Math.random() * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (obj.style === 'gimbap') {
+    // Roasted dark nori rim -> textured rice grains -> balanced colorful fillings
+    ctx.fillStyle = '#1b221c';
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.fillStyle = '#f2eee4';
+    ctx.beginPath();
+    ctx.arc(half, half, unit * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle rice grain texture
+    for (let i = 0; i < 180; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = unit * (0.28 + Math.random() * 0.36);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.65)' : 'rgba(205,198,182,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(half + Math.cos(a) * r, half + Math.sin(a) * r, 7, 3.5, a, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const fillings = [
+      { x: -0.17, y: -0.15, r: 0.16, c: '#e5b832' },
+      { x: 0.18, y: -0.12, r: 0.15, c: '#38703b' },
+      { x: -0.18, y: 0.16, r: 0.14, c: '#cf6122' },
+      { x: 0.17, y: 0.15, r: 0.15, c: '#c44235' },
+      { x: 0.0, y: 0.01, r: 0.11, c: '#5e422b' },
+    ];
+    for (const f of fillings) {
+      ctx.fillStyle = f.c;
+      ctx.beginPath();
+      ctx.arc(px(f.x), py(f.y), f.r * unit, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   return finalizeTexture(canvas, true);

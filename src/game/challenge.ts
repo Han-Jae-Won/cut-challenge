@@ -1,7 +1,7 @@
 import type { ChallengePayload } from './types';
 
 const VALID_OBJECT_MIN = 1;
-const VALID_OBJECT_MAX = 10;
+const VALID_OBJECT_MAX = 14;
 const TARGET_MIN = 15;
 const TARGET_MAX = 85;
 const MAX_NICKNAME_LEN = 8;

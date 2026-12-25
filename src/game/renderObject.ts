@@ -412,6 +412,104 @@ function drawFoodSurface(
     ctx.beginPath();
     ctx.ellipse(0, 0, scale * 0.44, scale * 0.28, 0, 0, Math.PI * 2);
     ctx.stroke();
+    return;
+  }
+
+  if (style === 'avocado') {
+    const grad = ctx.createRadialGradient(0, scale * 0.08, scale * 0.08, 0, 0, scale * 0.78);
+    grad.addColorStop(0, '#e0ea9c');
+    grad.addColorStop(0.65, '#a4c45c');
+    grad.addColorStop(1, '#587833');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-scale, -scale, scale * 2, scale * 2);
+
+    // Rich glossy brown avocado pit
+    const pg = ctx.createRadialGradient(-scale * 0.07, scale * 0.14, scale * 0.03, 0, scale * 0.2, scale * 0.27);
+    pg.addColorStop(0, '#9c6842');
+    pg.addColorStop(1, '#4f2f18');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.arc(0, scale * 0.2, scale * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (style === 'pizza') {
+    ctx.fillStyle = '#c43b2e';
+    ctx.fillRect(-scale, -scale, scale * 2, scale * 2);
+
+    // Golden cheese blanket inside crust
+    ctx.fillStyle = '#f2c85b';
+    ctx.beginPath();
+    ctx.moveTo(0, -scale * 0.7);
+    ctx.lineTo(scale * 0.65, scale * 0.48);
+    ctx.lineTo(-scale * 0.65, scale * 0.48);
+    ctx.closePath();
+    ctx.fill();
+
+    // Thick golden crust arc at bottom
+    ctx.strokeStyle = '#c78436';
+    ctx.lineWidth = scale * 0.24;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-scale * 0.74, scale * 0.58);
+    ctx.quadraticCurveTo(0, scale * 0.76, scale * 0.74, scale * 0.58);
+    ctx.stroke();
+
+    // Pepperoni slices
+    ctx.fillStyle = '#b52e23';
+    for (const pep of [
+      { x: -0.18, y: 0.26, r: 0.13 },
+      { x: 0.22, y: 0.24, r: 0.12 },
+      { x: 0.02, y: -0.12, r: 0.11 },
+    ]) {
+      ctx.beginPath();
+      ctx.arc(pep.x * scale, pep.y * scale, pep.r * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  if (style === 'macaron') {
+    const grad = ctx.createRadialGradient(-scale * 0.2, -scale * 0.2, scale * 0.06, 0, 0, scale * 0.8);
+    grad.addColorStop(0, '#fae0e8');
+    grad.addColorStop(0.65, '#e2a3b8');
+    grad.addColorStop(1, '#bd758d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(-scale, -scale, scale * 2, scale * 2);
+
+    ctx.strokeStyle = 'rgba(255, 250, 245, 0.5)';
+    ctx.lineWidth = scale * 0.04;
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 0.62, 0, Math.PI * 2);
+    ctx.stroke();
+    return;
+  }
+
+  if (style === 'gimbap') {
+    // Seaweed rim -> white rice -> colorful fillings
+    ctx.fillStyle = '#1f2620';
+    ctx.fillRect(-scale, -scale, scale * 2, scale * 2);
+
+    ctx.fillStyle = '#f5f2ea';
+    ctx.beginPath();
+    ctx.arc(0, 0, scale * 0.68, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner fillings: danmuji yellow, spinach green, carrot orange, crab red, egg
+    const fillings = [
+      { x: -0.16, y: -0.14, r: 0.16, c: '#ecc236' },
+      { x: 0.18, y: -0.12, r: 0.15, c: '#3f7d41' },
+      { x: -0.18, y: 0.16, r: 0.14, c: '#d96926' },
+      { x: 0.16, y: 0.15, r: 0.15, c: '#d4493b' },
+      { x: 0.0, y: 0.02, r: 0.12, c: '#6e4f35' },
+    ];
+    for (const f of fillings) {
+      ctx.fillStyle = f.c;
+      ctx.beginPath();
+      ctx.arc(f.x * scale, f.y * scale, f.r * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 

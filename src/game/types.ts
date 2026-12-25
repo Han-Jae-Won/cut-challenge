@@ -28,7 +28,7 @@ export interface ObjectPalette {
 }
 
 export interface FoodObjectDef {
-  id: number; // 1..10 (URL key `o`)
+  id: number; // 1..14 (URL key `o`)
   slug: string;
   name: string;
   stage: StageLevel;
@@ -55,7 +55,11 @@ export interface FoodObjectDef {
     | 'bread'
     | 'sausage'
     | 'orange'
-    | 'jelly';
+    | 'jelly'
+    | 'avocado'
+    | 'pizza'
+    | 'macaron'
+    | 'gimbap';
 }
 
 export interface CutResult {
