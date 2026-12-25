@@ -1,0 +1,668 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CuttingBoard } from './components/CuttingBoard';
+import {
+  buildChallengeUrl,
+  readChallengeFromUrl,
+  sanitizeNickname,
+} from './game/challenge';
+import { FOOD_OBJECTS, getFoodObjectById, pickRandomObject } from './game/objects';
+import { generateResultCard } from './game/resultCard';
+import {
+  compareErrors,
+  computeErrorPct,
+  errorToTenths,
+  formatError,
+  formatPct,
+  getGrade,
+  pickRandomTarget,
+  tenthsToError,
+} from './game/score';
+import { isSoundMuted, playResultSound, setSoundMuted } from './game/sound';
+import type {
+  ChallengePayload,
+  CutResult,
+  FoodObjectDef,
+  ScreenMode,
+} from './game/types';
+
+export default function App() {
+  // Detect incoming challenge link once on mount
+  const initialChallenge = useMemo(() => readChallengeFromUrl(), []);
+
+  const [screen, setScreen] = useState<ScreenMode>(() => {
+    if (initialChallenge.present) {
+      return initialChallenge.payload ? 'challenge_intro' : 'invalid_challenge';
+    }
+    return 'home';
+  });
+
+  const [incomingChallenge, setIncomingChallenge] = useState<ChallengePayload | null>(
+    initialChallenge.payload,
+  );
+
+  const [currentObj, setCurrentObj] = useState<FoodObjectDef>(() =>
+    initialChallenge.payload
+      ? getFoodObjectById(initialChallenge.payload.o)
+      : FOOD_OBJECTS[0],
+  );
+
+  const [targetLeftPct, setTargetLeftPct] = useState<number>(() =>
+    initialChallenge.payload ? initialChallenge.payload.t : 50,
+  );
+
+  const [isChallengePlay, setIsChallengePlay] = useState<boolean>(
+    Boolean(initialChallenge.payload),
+  );
+
+  const [boardResetKey, setBoardResetKey] = useState(0);
+  const [cutResult, setCutResult] = useState<CutResult | null>(null);
+  const [myErrorPct, setMyErrorPct] = useState<number>(0);
+  const [hintMessage, setHintMessage] = useState<string>('');
+  const [hintIsError, setHintIsError] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
+  const [nickname, setNickname] = useState<string>('');
+  const [toast, setToast] = useState<string>('');
+  const [cardDataUrl, setCardDataUrl] = useState<string>('');
+  const cardBlobRef = useRef<Blob | null>(null);
+  const [rematchSeed, setRematchSeed] = useState<{ objId: number; target: number } | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(''), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    };
+  }, []);
+
+  const outgoingPayload: ChallengePayload = useMemo(() => {
+    if (screen === 'challenge_result' && incomingChallenge && rematchSeed) {
+      const nextObj = getFoodObjectById(rematchSeed.objId);
+      return {
+        v: 1,
+        o: nextObj.id,
+        t: rematchSeed.target,
+        s: nextObj.stage,
+        e: errorToTenths(myErrorPct),
+        n: sanitizeNickname(nickname),
+        r: incomingChallenge.r + 1,
+      };
+    }
+    return {
+      v: 1,
+      o: currentObj.id,
+      t: targetLeftPct,
+      s: currentObj.stage,
+      e: errorToTenths(myErrorPct),
+      n: sanitizeNickname(nickname),
+      r: 1,
+    };
+  }, [
+    screen,
+    incomingChallenge,
+    rematchSeed,
+    currentObj,
+    targetLeftPct,
+    myErrorPct,
+    nickname,
+  ]);
+
+  const outgoingUrl = useMemo(() => {
+    const cleanBase =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}${window.location.pathname}`
+        : 'https://cut-challenge.vercel.app/';
+    return buildChallengeUrl(outgoingPayload, cleanBase);
+  }, [outgoingPayload]);
+
+  const friendErrorPct = incomingChallenge ? tenthsToError(incomingChallenge.e) : 0;
+  const matchOutcome =
+    incomingChallenge && screen === 'challenge_result'
+      ? compareErrors(myErrorPct, friendErrorPct)
+      : undefined;
+
+  // Generate live PNG result card whenever result state updates
+  useEffect(() => {
+    if ((screen !== 'result' && screen !== 'challenge_result') || !cutResult) {
+      return;
+    }
+    let cancelled = false;
+    void generateResultCard({
+      obj: currentObj,
+      targetLeftPct,
+      cutResult,
+      errorPct: myErrorPct,
+      nickname: sanitizeNickname(nickname),
+      challengeUrl: outgoingUrl,
+      isChallengeMode: screen === 'challenge_result',
+      friendErrorPct: incomingChallenge ? friendErrorPct : undefined,
+      outcome: matchOutcome,
+    }).then((card) => {
+      if (cancelled) return;
+      setCardDataUrl(card.dataUrl);
+      cardBlobRef.current = card.blob;
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    screen,
+    cutResult,
+    currentObj,
+    targetLeftPct,
+    myErrorPct,
+    nickname,
+    outgoingUrl,
+    incomingChallenge,
+    friendErrorPct,
+    matchOutcome,
+  ]);
+
+  const clearChallengeQuery = () => {
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  };
+
+  const toggleSound = () => {
+    const next = !muted;
+    setMuted(next);
+    setSoundMuted(next);
+  };
+
+  const startHomeCut = () => {
+    setIsChallengePlay(false);
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setCutResult(null);
+    setHintMessage('원하는 위치로 스와이프해 자르세요');
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
+  const startAcceptChallenge = () => {
+    if (!incomingChallenge) return;
+    setIsChallengePlay(true);
+    setCurrentObj(getFoodObjectById(incomingChallenge.o));
+    setTargetLeftPct(incomingChallenge.t);
+    setCutResult(null);
+    setHintMessage('기회는 단 1번! 신중하게 그어보세요');
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
+  const handleRetrySame = () => {
+    setCutResult(null);
+    setHintMessage('다시 한 번 스와이프해 보세요');
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
+  const handleNewRandomGame = () => {
+    clearChallengeQuery();
+    const nextObj = pickRandomObject(currentObj.id);
+    const nextTarget = pickRandomTarget('normal');
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setIsChallengePlay(false);
+    setCurrentObj(nextObj);
+    setTargetLeftPct(nextTarget);
+    setCutResult(null);
+    setHintMessage('원하는 위치로 스와이프해 자르세요');
+    setHintIsError(false);
+    setBoardResetKey((k) => k + 1);
+    setScreen('play');
+  };
+
+  const handleGoHome = () => {
+    clearChallengeQuery();
+    setIncomingChallenge(null);
+    setRematchSeed(null);
+    setIsChallengePlay(false);
+    setCurrentObj(FOOD_OBJECTS[0]);
+    setTargetLeftPct(50);
+    setCutResult(null);
+    setHintMessage('');
+    setBoardResetKey((k) => k + 1);
+    setScreen('home');
+  };
+
+  const handleCutComplete = (result: CutResult) => {
+    const err = computeErrorPct(result.leftPct, targetLeftPct);
+    setCutResult(result);
+    setMyErrorPct(err);
+    setHintMessage(`${formatPct(result.leftPct)} : ${formatPct(result.rightPct)}`);
+    setHintIsError(false);
+
+    if (err === 0 || err <= 0.5) playResultSound('perfect');
+    else if (err <= 2.0) playResultSound('good');
+    else if (err <= 5.0) playResultSound('ok');
+    else playResultSound('miss');
+
+    if (transitionTimerRef.current) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      if (isChallengePlay && incomingChallenge) {
+        const nextObj = pickRandomObject(currentObj.id);
+        setRematchSeed({
+          objId: nextObj.id,
+          target: pickRandomTarget('normal'),
+        });
+        setScreen('challenge_result');
+      } else {
+        setScreen('result');
+      }
+    }, 1150);
+  };
+
+  const handleInvalidCut = (reason: string) => {
+    setHintMessage(reason);
+    setHintIsError(true);
+  };
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(outgoingUrl);
+      showToast('도전장 링크가 복사됐어요');
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = outgoingUrl;
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      showToast('도전장 링크가 복사됐어요');
+    }
+  };
+
+  const downloadCard = () => {
+    if (!cardDataUrl) return;
+    const link = document.createElement('a');
+    link.href = cardDataUrl;
+    link.download = `cut-challenge-${currentObj.slug}-${errorToTenths(myErrorPct)}.png`;
+    link.click();
+    showToast('결과 카드를 저장했어요');
+  };
+
+  const shareChallenge = async () => {
+    const shareTitle = 'Cut & Challenge';
+    const targetRight = 100 - targetLeftPct;
+    const nickPrefix = sanitizeNickname(nickname) ? `${sanitizeNickname(nickname)}님 ` : '친구 ';
+    const shareText = `${currentObj.emoji} ${targetLeftPct}:${targetRight} · ${nickPrefix}오차 ${formatError(myErrorPct)}. 이길 수 있어요?`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        const blob = cardBlobRef.current;
+        if (blob && typeof File !== 'undefined') {
+          const file = new File([blob], 'cut-challenge.png', { type: 'image/png' });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              title: shareTitle,
+              text: shareText,
+              url: outgoingUrl,
+              files: [file],
+            });
+            return;
+          }
+        }
+        await navigator.share({
+          title: shareTitle,
+          text: shareText,
+          url: outgoingUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+      }
+    }
+    await copyLink();
+  };
+
+  const grade = getGrade(myErrorPct);
+  const friendDisplay = incomingChallenge?.n ?? '친구';
+  const targetRightPct = 100 - targetLeftPct;
+
+  return (
+    <div className="app-shell">
+      <header className="top-bar">
+        <button
+          id="brand-home-btn"
+          type="button"
+          className="brand-mark"
+          onClick={handleGoHome}
+          aria-label="처음 화면으로"
+        >
+          <span className="brand-dot" />
+          <span className="brand-text">Cut &amp; Challenge</span>
+        </button>
+
+        <div className="top-actions">
+          {screen !== 'invalid_challenge' && (
+            <span className="stage-chip">
+              {isChallengePlay && incomingChallenge
+                ? `${incomingChallenge.r}번째 대결`
+                : `${currentObj.stage}단계 · ${currentObj.name}`}
+            </span>
+          )}
+          <button
+            id="sound-toggle-btn"
+            type="button"
+            className="icon-btn"
+            onClick={toggleSound}
+            aria-label={muted ? '소리 켜기' : '소리 끄기'}
+            title={muted ? '소리 켜기' : '소리 끄기'}
+          >
+            {muted ? (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            ) : (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* 2-1. 첫 화면 */}
+      {screen === 'home' && (
+        <main className="screen-main">
+          <div className="ratio-header">
+            <span className="ratio-kicker">오늘의 물체 · 목표 비율</span>
+            <h1 className="ratio-pill" style={{ margin: 0 }}>
+              <span>{targetLeftPct}</span>
+              <span className="ratio-colon">:</span>
+              <span>{targetRightPct}</span>
+            </h1>
+          </div>
+
+          <CuttingBoard
+            obj={currentObj}
+            interactive={false}
+            resetKey={`home-${currentObj.id}`}
+            height={360}
+          />
+
+          <button
+            id="start-cut-btn"
+            type="button"
+            className="btn-primary"
+            onClick={startHomeCut}
+          >
+            자르기 시작
+          </button>
+
+          <p className="home-caption">설치·가입 없이 바로 해요</p>
+        </main>
+      )}
+
+      {/* 2-4. 도전장 받은 사람 화면 */}
+      {screen === 'challenge_intro' && incomingChallenge && (
+        <main className="screen-main">
+          <section className="challenge-banner">
+            <span className="challenge-round-tag">
+              {incomingChallenge.r > 1 ? `복수전 ${incomingChallenge.r}라운드` : '도전장 도착'}
+            </span>
+            <h1 className="challenge-headline">
+              {friendDisplay} 오차 <span className="tabular">{formatError(friendErrorPct)}</span>.<br />
+              이길 수 있어요?
+            </h1>
+            <div className="ratio-pill" style={{ fontSize: '24px', padding: '7px 22px' }}>
+              <span>{targetLeftPct}</span>
+              <span className="ratio-colon">:</span>
+              <span>{targetRightPct}</span>
+            </div>
+          </section>
+
+          <CuttingBoard
+            obj={currentObj}
+            interactive={false}
+            resetKey={`intro-${incomingChallenge.o}-${incomingChallenge.t}`}
+            height={320}
+          />
+
+          <button
+            id="accept-challenge-btn"
+            type="button"
+            className="btn-primary"
+            onClick={startAcceptChallenge}
+          >
+            도전하기
+          </button>
+
+          <p className="home-caption">같은 물체 · 같은 비율 · 기회 1번</p>
+        </main>
+      )}
+
+      {/* Invalid Challenge Fallback */}
+      {screen === 'invalid_challenge' && (
+        <main className="screen-main" style={{ justifyContent: 'center' }}>
+          <section className="surface-card" style={{ padding: '32px 24px', gap: '16px' }}>
+            <div style={{ fontSize: '42px' }}>⚠️</div>
+            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 900 }}>
+              잘못된 도전장이에요
+            </h1>
+            <p style={{ margin: 0, textAlign: 'center', color: 'var(--ink-muted)', fontSize: '15px', lineHeight: 1.5 }}>
+              링크가 손상되었거나 값이 변경되었어요.
+              <br />
+              새 게임으로 바로 시작해 보세요!
+            </p>
+            <button
+              id="invalid-new-game-btn"
+              type="button"
+              className="btn-primary"
+              onClick={handleNewRandomGame}
+            >
+              새 게임 하기
+            </button>
+          </section>
+        </main>
+      )}
+
+      {/* 2-2. 플레이 화면 */}
+      {screen === 'play' && (
+        <main className="screen-main">
+          <div className="ratio-header">
+            <div className="object-title-row">
+              <span>{currentObj.emoji}</span>
+              <span>{currentObj.name}</span>
+              <span
+                className={`attempt-chip ${isChallengePlay ? '' : 'solo'}`}
+              >
+                {isChallengePlay ? '기회 1번' : '연습 · 무제한'}
+              </span>
+            </div>
+            <h1 className="ratio-pill" style={{ margin: 0 }}>
+              <span>{targetLeftPct}</span>
+              <span className="ratio-colon">:</span>
+              <span>{targetRightPct}</span>
+            </h1>
+          </div>
+
+          <CuttingBoard
+            key={boardResetKey}
+            obj={currentObj}
+            interactive={!cutResult}
+            resetKey={boardResetKey}
+            onCutComplete={handleCutComplete}
+            onInvalidCut={handleInvalidCut}
+            height={390}
+          />
+
+          <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
+            {hintMessage}
+          </div>
+        </main>
+      )}
+
+      {/* 2-3. 결과 화면 (혼자 하기) */}
+      {screen === 'result' && cutResult && (
+        <main className="screen-main">
+          <section className="surface-card">
+            <span className="error-hero-label">
+              {currentObj.emoji} {currentObj.name} · 목표 {targetLeftPct} : {targetRightPct}
+            </span>
+            <h1 className="error-hero-value">오차 {formatError(myErrorPct)}</h1>
+            <span
+              className="grade-badge"
+              style={{ color: grade.color, background: grade.bg }}
+            >
+              {grade.label}
+            </span>
+            <span className="split-summary-line">
+              실제 비율 {formatPct(cutResult.leftPct)} : {formatPct(cutResult.rightPct)}
+            </span>
+
+            {cardDataUrl && (
+              <div className="card-preview-wrap">
+                <img src={cardDataUrl} alt="도전장 결과 카드 미리보기" />
+              </div>
+            )}
+
+            <div className="nickname-row">
+              <input
+                id="nickname-input"
+                type="text"
+                className="nickname-input"
+                maxLength={8}
+                placeholder="내 별명 (선택, 최대 8자)"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+              />
+            </div>
+          </section>
+
+          <button
+            id="send-challenge-btn"
+            type="button"
+            className="btn-primary"
+            onClick={() => void shareChallenge()}
+          >
+            친구에게 도전장 보내기
+          </button>
+
+          <div className="share-extra-row">
+            <button type="button" className="text-link-btn" onClick={() => void copyLink()}>
+              링크만 복사
+            </button>
+            <button type="button" className="text-link-btn" onClick={downloadCard}>
+              이미지 저장
+            </button>
+          </div>
+
+          <div className="btn-secondary-row">
+            <button
+              id="retry-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={handleRetrySame}
+            >
+              다시 자르기
+            </button>
+            <button
+              id="other-object-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={handleNewRandomGame}
+            >
+              다른 물체
+            </button>
+          </div>
+        </main>
+      )}
+
+      {/* 2-4. 대결 결과 화면 */}
+      {screen === 'challenge_result' && incomingChallenge && cutResult && matchOutcome && (
+        <main className="screen-main">
+          <section className="surface-card">
+            <h1 className={`outcome-stamp ${matchOutcome}`} style={{ margin: 0 }}>
+              {matchOutcome === 'win'
+                ? '승리!'
+                : matchOutcome === 'lose'
+                  ? '패배'
+                  : '무승부!'}
+            </h1>
+
+            <div className="versus-grid">
+              <div className={`versus-box ${matchOutcome === 'win' ? 'winner' : ''}`}>
+                <span className="versus-label">나</span>
+                <span className="versus-score">{formatError(myErrorPct)}</span>
+              </div>
+              <span className="versus-vs">VS</span>
+              <div className={`versus-box ${matchOutcome === 'lose' ? 'winner' : ''}`}>
+                <span className="versus-label">{friendDisplay}</span>
+                <span className="versus-score">{formatError(friendErrorPct)}</span>
+              </div>
+            </div>
+
+            <span className="split-summary-line">
+              {currentObj.emoji} {targetLeftPct} : {targetRightPct} · 내 비율{' '}
+              {formatPct(cutResult.leftPct)} : {formatPct(cutResult.rightPct)}
+            </span>
+
+            {cardDataUrl && (
+              <div className="card-preview-wrap">
+                <img src={cardDataUrl} alt="대결 결과 카드 미리보기" />
+              </div>
+            )}
+
+            <div className="nickname-row">
+              <input
+                id="rematch-nickname-input"
+                type="text"
+                className="nickname-input"
+                maxLength={8}
+                placeholder="내 별명 (선택, 최대 8자)"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+              />
+            </div>
+          </section>
+
+          <button
+            id="rematch-btn"
+            type="button"
+            className="btn-primary"
+            onClick={() => void shareChallenge()}
+          >
+            복수전 도전장 보내기
+          </button>
+
+          <div className="share-extra-row">
+            <button type="button" className="text-link-btn" onClick={() => void copyLink()}>
+              링크만 복사
+            </button>
+            <button type="button" className="text-link-btn" onClick={downloadCard}>
+              이미지 저장
+            </button>
+          </div>
+
+          <button
+            id="new-game-btn"
+            type="button"
+            className="btn-ghost-full"
+            onClick={handleNewRandomGame}
+          >
+            새 게임 하기
+          </button>
+        </main>
+      )}
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
