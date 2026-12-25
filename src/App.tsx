@@ -3,6 +3,7 @@ import { CuttingBoard } from './components/CuttingBoard';
 import { FreeSliceBoard } from './components/FreeSliceBoard';
 import { ObjectPicker } from './components/ObjectPicker';
 import { RatioBar } from './components/RatioBar';
+import { ThreeSliceBoard } from './components/ThreeSliceBoard';
 import {
   buildChallengeUrl,
   readChallengeFromUrl,
@@ -60,6 +61,11 @@ export default function App() {
   const [djgResults, setDjgResults] = useState<DaejanggeumResultItem[]>([]);
   const [djgResetKey, setDjgResetKey] = useState(0);
   const [djgCutDone, setDjgCutDone] = useState(false);
+  const [use3D, setUse3D] = useState(true);
+
+  const handleWebGLError = useCallback(() => {
+    setUse3D(false);
+  }, []);
 
   const [screen, setScreen] = useState<ScreenMode>(() => {
     if (initialChallenge.present) {
@@ -573,6 +579,18 @@ export default function App() {
                 : `${currentObj.stage}단계 · ${currentObj.name} ▾`}
             </button>
           )}
+          {screen !== 'zen' && screen !== 'invalid_challenge' && (
+            <button
+              id="mode-3d-toggle-btn"
+              type="button"
+              className={`mode-toggle-btn ${use3D ? 'active' : ''}`}
+              onClick={() => setUse3D((v) => !v)}
+              aria-label={use3D ? '2.5D 모드로 전환' : '3D 모드로 전환'}
+              title={use3D ? '진짜 3D 모드 켜짐' : '2.5D 모드 켜짐'}
+            >
+              {use3D ? '3D' : '2.5D'}
+            </button>
+          )}
           <button
             id="sound-toggle-btn"
             type="button"
@@ -610,12 +628,22 @@ export default function App() {
             </h1>
           </div>
 
-          <CuttingBoard
-            obj={currentObj}
-            interactive={false}
-            resetKey={`home-${currentObj.id}`}
-            height={360}
-          />
+          {use3D ? (
+            <ThreeSliceBoard
+              obj={currentObj}
+              interactive={false}
+              resetKey={`home-${currentObj.id}`}
+              onWebGLError={handleWebGLError}
+              height={360}
+            />
+          ) : (
+            <CuttingBoard
+              obj={currentObj}
+              interactive={false}
+              resetKey={`home-${currentObj.id}`}
+              height={360}
+            />
+          )}
 
           <button
             id="start-cut-btn"
@@ -682,12 +710,22 @@ export default function App() {
             </div>
           </section>
 
-          <CuttingBoard
-            obj={currentObj}
-            interactive={false}
-            resetKey={`intro-${incomingChallenge.o}-${incomingChallenge.t}`}
-            height={320}
-          />
+          {use3D ? (
+            <ThreeSliceBoard
+              obj={currentObj}
+              interactive={false}
+              resetKey={`intro-${incomingChallenge.o}-${incomingChallenge.t}`}
+              onWebGLError={handleWebGLError}
+              height={320}
+            />
+          ) : (
+            <CuttingBoard
+              obj={currentObj}
+              interactive={false}
+              resetKey={`intro-${incomingChallenge.o}-${incomingChallenge.t}`}
+              height={320}
+            />
+          )}
 
           <button
             id="accept-challenge-btn"
@@ -747,16 +785,30 @@ export default function App() {
             </h1>
           </div>
 
-          <CuttingBoard
-            key={boardResetKey}
-            obj={currentObj}
-            interactive={!cutResult}
-            resetKey={boardResetKey}
-            targetLeftPct={targetLeftPct}
-            onCutComplete={handleCutComplete}
-            onInvalidCut={handleInvalidCut}
-            height={390}
-          />
+          {use3D ? (
+            <ThreeSliceBoard
+              key={`3d-${boardResetKey}`}
+              obj={currentObj}
+              interactive={!cutResult}
+              resetKey={boardResetKey}
+              targetLeftPct={targetLeftPct}
+              onCutComplete={handleCutComplete}
+              onInvalidCut={handleInvalidCut}
+              onWebGLError={handleWebGLError}
+              height={390}
+            />
+          ) : (
+            <CuttingBoard
+              key={`2d-${boardResetKey}`}
+              obj={currentObj}
+              interactive={!cutResult}
+              resetKey={boardResetKey}
+              targetLeftPct={targetLeftPct}
+              onCutComplete={handleCutComplete}
+              onInvalidCut={handleInvalidCut}
+              height={390}
+            />
+          )}
 
           <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
             {hintMessage}
@@ -1018,16 +1070,30 @@ export default function App() {
             </h1>
           </div>
 
-          <CuttingBoard
-            key={`djg-${djgResetKey}`}
-            obj={djgCourse[djgIndex].obj}
-            interactive={!djgCutDone}
-            resetKey={`djg-${djgResetKey}`}
-            targetLeftPct={djgCourse[djgIndex].targetLeftPct}
-            onCutComplete={handleDjgCutComplete}
-            onInvalidCut={handleInvalidCut}
-            height={380}
-          />
+          {use3D ? (
+            <ThreeSliceBoard
+              key={`djg3d-${djgResetKey}`}
+              obj={djgCourse[djgIndex].obj}
+              interactive={!djgCutDone}
+              resetKey={`djg-${djgResetKey}`}
+              targetLeftPct={djgCourse[djgIndex].targetLeftPct}
+              onCutComplete={handleDjgCutComplete}
+              onInvalidCut={handleInvalidCut}
+              onWebGLError={handleWebGLError}
+              height={380}
+            />
+          ) : (
+            <CuttingBoard
+              key={`djg2d-${djgResetKey}`}
+              obj={djgCourse[djgIndex].obj}
+              interactive={!djgCutDone}
+              resetKey={`djg-${djgResetKey}`}
+              targetLeftPct={djgCourse[djgIndex].targetLeftPct}
+              onCutComplete={handleDjgCutComplete}
+              onInvalidCut={handleInvalidCut}
+              height={380}
+            />
+          )}
 
           <div className={`hint-line ${hintIsError ? 'error' : ''}`}>
             {hintMessage}

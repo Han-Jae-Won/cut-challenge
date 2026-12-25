@@ -1048,6 +1048,67 @@ input {
   font-variant-numeric: tabular-nums;
 }
 
+.three-board-wrap {
+  background: radial-gradient(circle at 50% 35%, #faf3e6 0%, #eadac0 100%);
+}
+
+.three-canvas-host {
+  width: 100%;
+  height: 100%;
+}
+
+.three-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.three-blade-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.three-mode-watermark {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: rgba(65, 48, 28, 0.45);
+  background: rgba(255, 255, 255, 0.62);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  pointer-events: none;
+}
+
+.mode-toggle-btn {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.mode-toggle-btn.active {
+  background: var(--ink);
+  color: #fff9ee;
+  border-color: var(--ink);
+}
+
+.mode-toggle-btn:hover {
+  transform: translateY(-1px);
+}
+
 @media (max-width: 390px) {
   .app-shell {
     padding: 12px 14px 24px;
